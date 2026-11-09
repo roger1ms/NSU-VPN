@@ -1,0 +1,41 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Локальные файлы Android Studio и результаты сборки
+.idea/
+.kotlin/
+**/build/
+*.apk
+*.aab
+
+# Локальное окружение Python и базы данных
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.db-*
+*.db.old
+*.sqlite
+*.sqlite-*
+*.sqlite3
+
+# Локальные секреты и ключи подписи
+.env
+.env.*
+*.jks
+*.keystore
+*.pem
+*.key
