@@ -1,0 +1,15 @@
+package com.example.nsu_vpn.ui.networks
+
+import com.example.nsu_vpn.model.VpnNetwork
+
+data class NetworkInvitation(val network: VpnNetwork, val link: String)
+
+data class NetworksUiState(
+    val networks: List<VpnNetwork>,
+    val selectedNetworkId: Int?,
+    val expandedNetworkId: Int?,
+    val isConnected: Boolean,
+    val isConnecting: Boolean,
+    val busy: Boolean,
+    val invitation: NetworkInvitation?
+)

@@ -1,0 +1,342 @@
+package com.example.nsu_vpn.ui.networks
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.nsu_vpn.model.parseJoinToken
+import com.example.nsu_vpn.ui.theme.Orbitron
+
+/**
+ * Диалог ввода имени новой сети.
+ *
+ * @param onConfirm получает введённое имя (уже без лишних пробелов)
+ */
+@Composable
+fun NameNetworkDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    val canCreate = name.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF15121F),
+        title = {
+            Text(
+                text = "НОВАЯ СЕТЬ",
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            )
+        },
+        text = {
+            TextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text("Название сети") },
+                modifier = Modifier.fillMaxWidth(),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.White.copy(alpha = 0.10f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.08f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = Color(0xFF4A90E2)
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name.trim()) },
+                enabled = canCreate
+            ) {
+                Text(
+                    text = "CREATE",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (canCreate) Color(0xFF4A90E2) else Color.White.copy(alpha = 0.3f)
+                    )
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "CANCEL",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                )
+            }
+        }
+    )
+}
+
+
+/**
+ * Диалог подключения к чужой сети по ссылке-приглашению.
+ *
+ * @param onConfirm получает введённую строку (ссылка или секретный код)
+ */
+@Composable
+fun JoinNetworkDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var link by remember { mutableStateOf("") }
+    val canJoin = parseJoinToken(link) != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF15121F),
+        title = {
+            Text(
+                text = "ПОДКЛЮЧИТЬСЯ",
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Вставь ссылку-приглашение, которую прислал владелец сети.",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                TextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    singleLine = true,
+                    placeholder = { Text("nsuvpn://join/<invitation-code>") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.White.copy(alpha = 0.10f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.08f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color(0xFF4A90E2)
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(link.trim()) },
+                enabled = canJoin
+            ) {
+                Text(
+                    text = "JOIN",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (canJoin) Color(0xFF4A90E2) else Color.White.copy(alpha = 0.3f)
+                    )
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "CANCEL",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                )
+            }
+        }
+    )
+}
+
+
+/**
+ * Диалог со ссылкой-приглашением в свою сеть: её можно скопировать
+ * или отправить через системную шторку «Поделиться».
+ *
+ * @param link готовая ссылка вида nsuvpn://join/<invitation-code>
+ */
+@Composable
+fun ShareNetworkDialog(
+    networkName: String,
+    link: String,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF15121F),
+        title = {
+            Text(
+                text = "ПРИГЛАСИТЬ В СЕТЬ",
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Отправь эту ссылку тому, кого приглашаешь в «$networkName».",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Ссылка только для чтения — чтобы её нельзя было случайно стереть.
+                TextField(
+                    value = link,
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.White.copy(alpha = 0.10f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.08f),
+                        focusedTextColor = Color(0xFF4ADE80),
+                        unfocusedTextColor = Color(0xFF4ADE80),
+                        cursorColor = Color(0xFF4ADE80)
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                TextButton(onClick = onCopy) {
+                    Text(
+                        text = "COPY",
+                        style = TextStyle(
+                            fontFamily = Orbitron,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4A90E2)
+                        )
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onShare) {
+                Text(
+                    text = "SHARE",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF4ADE80)
+                    )
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "CLOSE",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                )
+            }
+        }
+    )
+}
+
+
+/**
+ * Подтверждение удаления сети. Действие разрушительное:
+ * вместе с сетью пропадут все её устройства.
+ *
+ * @param deviceCount сколько устройств сейчас в сети — чтобы предупредить
+ */
+@Composable
+fun DeleteNetworkDialog(
+    networkName: String,
+    deviceCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF15121F),
+        title = {
+            Text(
+                text = "УДАЛИТЬ СЕТЬ?",
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            )
+        },
+        text = {
+            Text(
+                text = if (deviceCount > 0) {
+                    "Сеть «$networkName» и все её устройства ($deviceCount) будут удалены. Отменить это нельзя."
+                } else {
+                    "Сеть «$networkName» будет удалена. Отменить это нельзя."
+                },
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.8f)
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "DELETE",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFF87171)
+                    )
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "CANCEL",
+                    style = TextStyle(
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                )
+            }
+        }
+    )
+}

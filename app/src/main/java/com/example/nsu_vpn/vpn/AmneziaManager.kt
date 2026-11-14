@@ -2,11 +2,11 @@ package com.example.nsu_vpn.vpn
 
 import android.content.Context
 import android.util.Log
-import com.example.nsu_vpn.RegistrationResult
+import com.example.nsu_vpn.model.DeviceRegistration
+import java.io.ByteArrayInputStream
 import org.amnezia.awg.backend.GoBackend
 import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
-import java.io.ByteArrayInputStream
 
 /**
  * Обёртка над движком AmneziaWG (userspace-библиотека go).
@@ -51,7 +51,7 @@ class AmneziaManager(context: Context) {
          * @param registration ответ сервера (ip, ключ сервера, endpoint, обфускация)
          * @param privateKey   приватный ключ устройства в base64
          */
-        fun buildConfig(registration: RegistrationResult, privateKey: String): String {
+        fun buildConfig(registration: DeviceRegistration, privateKey: String): String {
             val config = StringBuilder()
 
             config.append("[Interface]\n")

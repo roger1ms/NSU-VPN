@@ -1,0 +1,162 @@
+package com.example.nsu_vpn.ui.networks
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.nsu_vpn.data.repository.NetworksRepository
+import com.example.nsu_vpn.model.VpnNetwork
+import com.example.nsu_vpn.session.SessionState
+import com.example.nsu_vpn.vpn.VpnConnectionState
+import com.example.nsu_vpn.vpn.VpnController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Network screen state and workflows. Its scope is cancelled when its route leaves composition. */
+class NetworksController(
+    private val repository: NetworksRepository,
+    private val vpn: VpnController,
+    private val token: String,
+    private val scope: CoroutineScope,
+    private val requestVpnPermission: (((Boolean) -> Unit) -> Unit),
+    private val notify: (String) -> Unit
+) {
+    var networks by mutableStateOf<List<VpnNetwork>>(emptyList())
+        private set
+    var expandedNetworkId by mutableStateOf<Int?>(null)
+    var invitation by mutableStateOf<NetworkInvitation?>(null)
+        private set
+    private var preparingConnection by mutableStateOf(false)
+    private var editing by mutableStateOf(false)
+    private val refreshMutex = Mutex()
+
+    private val isCurrentSession get() = SessionState.authToken == token
+    private val connecting get() = preparingConnection || VpnConnectionState.isConnecting
+    private val busy get() = connecting || editing || VpnConnectionState.isStopping
+
+    val state get() = NetworksUiState(networks, VpnConnectionState.selectedNetworkId, expandedNetworkId,
+        VpnConnectionState.isConnected, connecting, busy, invitation)
+
+    private suspend fun refresh(selectNetworkId: Int? = null) = refreshMutex.withLock {
+        if (!isCurrentSession) return@withLock
+        val loaded = repository.load()
+        currentCoroutineContext().ensureActive()
+        if (!isCurrentSession) return@withLock
+        networks = loaded
+        if (selectNetworkId != null && loaded.any { it.id == selectNetworkId }) {
+            VpnConnectionState.selectedNetworkId = selectNetworkId
+            expandedNetworkId = selectNetworkId
+        }
+        if (VpnConnectionState.selectedNetworkId != null && loaded.none { it.id == VpnConnectionState.selectedNetworkId }) {
+            vpn.disconnect()
+            VpnConnectionState.selectedNetworkId = null
+        }
+    }
+
+    suspend fun refreshLoop() {
+        while (currentCoroutineContext().isActive && isCurrentSession) {
+            try {
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the previous complete list when a poll fails.
+            }
+            delay(10_000)
+        }
+    }
+
+    fun connect(networkId: Int) {
+        if (busy || !isCurrentSession) return
+        preparingConnection = true
+        requestVpnPermission { granted ->
+            if (!granted || !scope.isActive || !isCurrentSession || VpnConnectionState.selectedNetworkId != networkId) {
+                preparingConnection = false
+            } else scope.launch {
+                try {
+                    vpn.connect(networkId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    notify("Could not connect: ${e.message}")
+                } finally {
+                    preparingConnection = false
+                }
+            }
+        }
+    }
+
+    fun disconnect() {
+        if (!busy && isCurrentSession) vpn.disconnect()
+    }
+
+    fun selectNetwork(id: Int) {
+        if (VpnConnectionState.selectedNetworkId == id) return
+        edit("Could not switch network") {
+            vpn.stopAndWait()
+            if (isCurrentSession) {
+                VpnConnectionState.selectedNetworkId = id
+                expandedNetworkId = id
+            }
+        }
+    }
+
+    fun createNetwork(name: String) = edit("Could not create network") {
+        val id = repository.create(name)
+        selectCreatedNetwork(id)
+    }
+
+    fun joinNetwork(link: String) = edit("Could not add network", after = { id -> id?.let(::connect) }) {
+        val id = repository.join(link)
+        selectCreatedNetwork(id)
+        id
+    }
+
+    private suspend fun selectCreatedNetwork(id: Int) {
+        vpn.stopAndWait()
+        if (isCurrentSession) {
+            refresh(selectNetworkId = id)
+        }
+    }
+
+    fun removeNetwork(network: VpnNetwork, delete: Boolean) = edit("Could not update network") {
+        if (delete) repository.delete(network.id) else repository.leave(network.id)
+        if (isCurrentSession && VpnConnectionState.selectedNetworkId == network.id) {
+            vpn.stopAndWait()
+            if (isCurrentSession) VpnConnectionState.selectedNetworkId = null
+        }
+        if (expandedNetworkId == network.id) expandedNetworkId = null
+        refresh()
+    }
+
+    fun showInvitation(network: VpnNetwork) = edit("Could not load invitation") {
+        val link = repository.invitation(network.id)
+        if (isCurrentSession) invitation = NetworkInvitation(network, link)
+    }
+
+    fun dismissInvitation() { invitation = null }
+
+    private fun <T> edit(message: String, after: (T?) -> Unit = {}, action: suspend () -> T) {
+        if (busy || !isCurrentSession) return
+        editing = true
+        scope.launch {
+            var result: T? = null
+            try {
+                result = action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify("$message: ${e.message}")
+            } finally {
+                editing = false
+            }
+            if (isCurrentSession) after(result)
+        }
+    }
+}

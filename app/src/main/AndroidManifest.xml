@@ -32,7 +32,7 @@
              foregroundServiceType="specialUse" нужен для Android 14+,
              чтобы startForeground() не падал с MissingForegroundServiceTypeException. -->
         <service
-            android:name=".NsuVpnService"
+            android:name=".vpn.NsuVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <!-- Пояснение для Google Play, зачем нужен тип specialUse. -->
