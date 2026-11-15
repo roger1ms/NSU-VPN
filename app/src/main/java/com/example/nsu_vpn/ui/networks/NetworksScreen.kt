@@ -17,9 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,9 +59,7 @@ fun NetworksScreen(
     val allMembers = networks.flatMap { it.members }.groupBy { it.id }
     val onlineCount = allMembers.values.count { appearances -> appearances.any { it.isOnline } }
     val totalUsers = allMembers.size
-    val logoResource = remember {
-        context.resources.getIdentifier("star_vpn_logo", "drawable", context.packageName)
-    }
+
 
     fun shareLink(link: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -81,9 +77,15 @@ fun NetworksScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         SpaceBackground()
 
-        Column(
+        if (!hasNetworks) {
+            WelcomeScreen(
+                onConnect = { if (!busy) showJoinDialog = true },
+                onCreateNetwork = { if (!busy) showNameDialog = true }
+            )
+        } else Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             // Верхняя панель: аватар (ведёт в профиль) + имя пользователя
@@ -94,37 +96,13 @@ fun NetworksScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(if (hasNetworks) 20.dp else 82.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!hasNetworks) {
-                    if (logoResource != 0) {
-                        androidx.compose.foundation.Image(
-                            painter = painterResource(logoResource),
-                            contentDescription = "Star VPN",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth(0.82f)
-                                .height(112.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "star vpn",
-                            style = TextStyle(
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                fontSize = 42.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFFF1D2),
-                                letterSpacing = 1.sp
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(38.dp))
-                } else {
+                run {
                     Text(
                         text = "NSU VPN",
                         style = TextStyle(
@@ -180,21 +158,9 @@ fun NetworksScreen(
                 if (!isConnected) {
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // «CONNECT» нужен только  на старте. Когда сети уже есть, кнопка убирается - остаётся
-                    // CREATE NETWORK, список MY NETWORKS и ADD NETWORK.
-                    if (!hasNetworks) {
-                        PillButton(
-                            text = "CONNECT",
-                            primary = true,
-                            onClick = { if (!busy) showJoinDialog = true }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
                     PillButton(
                         text = "CREATE NETWORK",
-                        primary = !hasNetworks,
+                        primary = false,
                         onClick = { if (!busy) showNameDialog = true }
                     )
                 }
@@ -202,25 +168,7 @@ fun NetworksScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            if (!hasNetworks) {
-                // Сетей ещё нет: список скрыт, показываем подсказку.
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Text(
-                        text = "CONNECT OR CREATE A NETWORK TO START",
-                        modifier = Modifier.padding(top = 8.dp),
-                        style = TextStyle(
-                            fontFamily = Orbitron,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFFF1D2).copy(alpha = 0.78f),
-                            letterSpacing = 0.4.sp
-                        )
-                    )
-                }
-            } else {
+            run {
                 // Заголовок списка сетей + счётчик онлайн справа
                 Row(
                     modifier = Modifier.fillMaxWidth(),
