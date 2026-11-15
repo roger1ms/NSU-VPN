@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,32 +40,54 @@ fun PillButton(
     primary: Boolean,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val frameResource = remember {
+        context.resources.getIdentifier("star_vpn_button", "drawable", context.packageName)
+    }
+
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .fillMaxWidth(0.82f)
+            .height(62.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(
-                if (primary) Color(0xFF4A90E2).copy(alpha = 0.85f)
-                else Color.White.copy(alpha = 0.10f)
+                Color(0xFF062C36).copy(alpha = 0.72f)
             )
             .border(
-                width = 1.dp,
-                color = if (primary) Color(0xFF4A90E2) else Color.White.copy(alpha = 0.20f),
-                shape = RoundedCornerShape(24.dp)
+                width = 2.dp,
+                color = Color(0xFFFFD99A).copy(alpha = if (primary) 0.95f else 0.78f),
+                shape = RoundedCornerShape(18.dp)
             )
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = Orbitron,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
+        if (frameResource != 0) {
+            androidx.compose.foundation.Image(
+                painter = painterResource(frameResource),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
             )
-        )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text("✦", color = Color(0xFFFFD99A), fontSize = 17.sp)
+            Spacer(modifier = Modifier.width(13.dp))
+            Text(
+                text = text.lowercase(),
+                style = TextStyle(
+                    fontFamily = Orbitron,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFFFF1D2),
+                    letterSpacing = 0.5.sp
+                )
+            )
+            Spacer(modifier = Modifier.width(13.dp))
+            Text("✦", color = Color(0xFFFFD99A), fontSize = 17.sp)
+        }
     }
 }
 

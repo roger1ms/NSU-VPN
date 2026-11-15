@@ -4,10 +4,15 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -30,6 +35,14 @@ private data class Comet(
 
 @Composable
 fun SpaceBackground() {
+    val context = LocalContext.current
+    val backgroundResource = remember {
+        context.resources.getIdentifier(
+            "star_vpn_background",
+            "drawable",
+            context.packageName
+        )
+    }
     val stars = remember {
         List(350) {
             // Направление — случайный угол 0..360°: равновероятны любые,
@@ -85,7 +98,20 @@ fun SpaceBackground() {
         label = "loop"
     )
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    if (backgroundResource != 0) {
+        Image(
+            painter = painterResource(backgroundResource),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .alpha(if (backgroundResource == 0) 1f else 0f)
+    ) {
         val w = size.width
         val h = size.height
 

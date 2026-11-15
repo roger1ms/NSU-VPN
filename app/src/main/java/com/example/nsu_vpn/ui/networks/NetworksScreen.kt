@@ -17,7 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,9 @@ fun NetworksScreen(
     val allMembers = networks.flatMap { it.members }.groupBy { it.id }
     val onlineCount = allMembers.values.count { appearances -> appearances.any { it.isOnline } }
     val totalUsers = allMembers.size
+    val logoResource = remember {
+        context.resources.getIdentifier("star_vpn_logo", "drawable", context.packageName)
+    }
 
     fun shareLink(link: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -79,77 +84,96 @@ fun NetworksScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             // Верхняя панель: аватар (ведёт в профиль) + имя пользователя
-            TopPanel(
-                username = username,
-                onProfile = onOpenProfile
-            )
+            if (hasNetworks) {
+                TopPanel(
+                    username = username,
+                    onProfile = onOpenProfile
+                )
+            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(if (hasNetworks) 20.dp else 82.dp))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "NSU VPN",
-                    style = TextStyle(
-                        fontFamily = Orbitron,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
+                if (!hasNetworks) {
+                    if (logoResource != 0) {
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(logoResource),
+                            contentDescription = "Star VPN",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth(0.82f)
+                                .height(112.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "star vpn",
+                            style = TextStyle(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFFF1D2),
+                                letterSpacing = 1.sp
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(38.dp))
+                } else {
+                    Text(
+                        text = "NSU VPN",
+                        style = TextStyle(
+                            fontFamily = Orbitron,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White
+                        )
                     )
-                )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                Text(
-                    text = when {
-                        isConnecting -> "CONNECTING..."
-                        isConnected -> "CONNECTED"
-                        isPowerLocked -> "SELECT A NETWORK"
-                        else -> "DISCONNECTED"
-                    },
-                    style = TextStyle(
-                        fontFamily = Orbitron,
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                    Text(
+                        text = when {
+                            isConnecting -> "CONNECTING..."
+                            isConnected -> "CONNECTED"
+                            isPowerLocked -> "SELECT A NETWORK"
+                            else -> "DISCONNECTED"
+                        },
+                        style = TextStyle(
+                            fontFamily = Orbitron,
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
-                )
+                }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (hasNetworks) {
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                ConnectButton(
-                    isConnected = isConnected,
-                    isConnecting = isConnecting,
-                    isLocked = isPowerLocked,
-                    onClick = {
-                        when {
-                            busy -> Unit
-                            isPowerLocked -> {
-                                // Заблокировано: сначала нужна выбранная сеть.
-                                Toast.makeText(
+                    ConnectButton(
+                        isConnected = isConnected,
+                        isConnecting = isConnecting,
+                        isLocked = isPowerLocked,
+                        onClick = {
+                            when {
+                                busy -> Unit
+                                isPowerLocked -> Toast.makeText(
                                     context,
                                     "Сначала выберите сеть",
                                     Toast.LENGTH_SHORT
                                 ).show()
-                            }
-
-                            isConnected -> {
-                                // Состояние обновится после остановки VPN.
-                                onDisconnect()
-                            }
-
-                            !isConnecting -> {
-                                // Сеть уже выбрана (иначе кнопка заблокирована).
-                                onConnect(selectedNetworkId!!)
+                                isConnected -> onDisconnect()
+                                !isConnecting -> onConnect(selectedNetworkId!!)
                             }
                         }
-                    }
-                )
+                    )
+                }
 
                 // Пока VPN не включён - предлагаем подключиться
                 // или создать свою сеть.
@@ -189,9 +213,10 @@ fun NetworksScreen(
                         modifier = Modifier.padding(top = 8.dp),
                         style = TextStyle(
                             fontFamily = Orbitron,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.45f)
+                            color = Color(0xFFFFF1D2).copy(alpha = 0.78f),
+                            letterSpacing = 0.4.sp
                         )
                     )
                 }
