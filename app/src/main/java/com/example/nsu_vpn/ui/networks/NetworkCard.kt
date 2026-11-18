@@ -2,6 +2,7 @@ package com.example.nsu_vpn.ui.networks
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,12 +15,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
+import com.example.nsu_vpn.R
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.theme.Orbitron
 
@@ -55,7 +61,7 @@ fun NetworkCard(
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Card(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
@@ -70,16 +76,20 @@ fun NetworkCard(
                         Modifier
                     }
                 )
+                .clipToBounds()
                 .clickable {
                     // Выбор сети разблокирует включение; повторный тап сворачивает
                     if (isSelected) onToggle() else onSelect()
                 },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isSelected) Color(0xFF4A90E2).copy(alpha = 0.22f)
-                else Color.White.copy(alpha = 0.10f)
-            )
+            contentAlignment = Alignment.Center
         ) {
+            Image(
+                painter = painterResource(R.drawable.platform),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                // Enlarge vertically to compensate for the PNG's transparent margins.
+                modifier = Modifier.matchParentSize().graphicsLayer { scaleY = 1.8f }
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

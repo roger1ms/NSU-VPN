@@ -1,6 +1,7 @@
 package com.example.nsu_vpn.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,14 +15,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.ui.components.SpaceBackground
 import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.R
 
 @Composable
 fun ProfileScreen(
@@ -62,19 +65,12 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(110.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF4A90E2), Color(0xFF6A5ACD))
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("👤", fontSize = 52.sp)
-                }
+                Image(
+                    painter = painterResource(R.drawable.user),
+                    contentDescription = "User avatar",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(110.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

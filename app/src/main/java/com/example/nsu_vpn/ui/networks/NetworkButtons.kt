@@ -1,7 +1,10 @@
 package com.example.nsu_vpn.ui.networks
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,79 +21,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.nsu_vpn.R
 import com.example.nsu_vpn.ui.theme.Orbitron
-
-/**
- * Кнопка под кнопкой включения: «CONNECT»
- * и «CREATE NETWORK».
- *
- * @param primary true - синяя, false - темная
- */
-@Composable
-fun PillButton(
-    text: String,
-    primary: Boolean,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    val frameResource = remember {
-        context.resources.getIdentifier("star_vpn_button", "drawable", context.packageName)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.82f)
-            .height(62.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Color(0xFF062C36).copy(alpha = 0.72f)
-            )
-            .border(
-                width = 2.dp,
-                color = Color(0xFFFFD99A).copy(alpha = if (primary) 0.95f else 0.78f),
-                shape = RoundedCornerShape(18.dp)
-            )
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        if (frameResource != 0) {
-            androidx.compose.foundation.Image(
-                painter = painterResource(frameResource),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text("✦", color = Color(0xFFFFD99A), fontSize = 17.sp)
-            Spacer(modifier = Modifier.width(13.dp))
-            Text(
-                text = text.lowercase(),
-                style = TextStyle(
-                    fontFamily = Orbitron,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFFFF1D2),
-                    letterSpacing = 0.5.sp
-                )
-            )
-            Spacer(modifier = Modifier.width(13.dp))
-            Text("✦", color = Color(0xFFFFD99A), fontSize = 17.sp)
-        }
-    }
-}
-
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Кнопка «+» в заголовке списка сетей. */
 @Composable
@@ -163,166 +105,126 @@ fun ConnectButton(
     isLocked: Boolean,
     onClick: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse"
-    )
-
-    // Вращение кольца-спиннера в состоянии подключения.
-    val spin by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spin"
-    )
-
-    val glowScale by animateFloatAsState(
-        targetValue = if (isConnected) 1.2f else 1f,
-        animationSpec = tween(500),
-        label = "glow"
-    )
-
-    val innerSize by animateDpAsState(
-        targetValue = if (isConnected) 90.dp else 84.dp,
-        animationSpec = tween(400),
-        label = "innerSize"
-    )
-
-    val baseColor = when {
-        isConnecting -> Color(0xFFFBBF24)
-        isConnected -> Color(0xFF22C55E)
-        else -> Color(0xFF556074)
-    }
-
-    // Заблокированная кнопка не светится и не пульсирует
-    val glowAlpha = when {
-        isConnected -> 0.45f
-        isLocked -> 0.06f
-        else -> 0.12f
-    }
-
-    Box(
-        modifier = Modifier.size(180.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(180.dp)
-                .scale(glowScale)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            baseColor.copy(alpha = glowAlpha),
-                            Color.Transparent
-                        )
-                    )
-                )
+    if (isConnecting) {
+        val transition = rememberInfiniteTransition(label = "connectingPlanet")
+        val pulse by transition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.04f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "connectingPulse"
         )
-
-        // Во время подключения показываем бегущую волну — иначе кнопка выглядит «замершей».
-        if (isConnecting) {
-            Box(
-                modifier = Modifier
-                    .size(150.dp)
-                    .scale(0.9f + pulse * 0.35f)
-                    .clip(CircleShape)
-                    .background(baseColor.copy(alpha = (1f - pulse) * 0.45f))
-            )
-        }
-
-        if (isConnected) {
-            Box(
-                modifier = Modifier
-                    .size(150.dp)
-                    .scale(0.9f + pulse * 0.35f)
-                    .clip(CircleShape)
-                    .background(baseColor.copy(alpha = (1f - pulse) * 0.45f))
-            )
-        }
-
+        val connectingImage = trimmedStatusImage(R.drawable.connecting)
         Box(
-            modifier = Modifier
-                .size(120.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = if (isConnected) {
-                            listOf(Color(0xFF22C55E), Color(0xFF15803D))
-                        } else if (isConnecting) {
-                            listOf(Color(0xFFFBBF24), Color(0xFFD97706))
-                        } else {
-                            listOf(Color(0xFF3A4152), Color(0xFF232838))
-                        }
-                    )
-                )
-                .clickable { onClick() },
+            modifier = Modifier.size(152.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Кольцо-спиннер из точек: крутится, пока идёт подключение.
-            if (isConnecting) {
-                val dotRadius = 60.dp
-                Canvas(modifier = Modifier.size(126.dp)) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val radius = dotRadius.toPx()
-                    repeat(8) { index ->
-                        val angle = (spin + index * 45f) * (Math.PI / 180f).toFloat()
-                        val dotAlpha = 0.25f + 0.75f * (index / 7f)
-                        drawCircle(
-                            color = Color.White.copy(alpha = dotAlpha),
-                            radius = 3.5.dp.toPx(),
-                            center = Offset(
-                                x = center.x + radius * kotlin.math.cos(angle),
-                                y = center.y + radius * kotlin.math.sin(angle)
-                            )
-                        )
-                    }
-                }
-            }
+            Image(
+                bitmap = connectingImage,
+                contentDescription = "Connecting",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(148.dp).scale(pulse)
+            )
+        }
+        return
+    }
 
-            Box(
-                modifier = Modifier
-                    .size(innerSize)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = when {
-                                isConnected -> listOf(
-                                    Color(0xFFA5D6A7),
-                                    Color(0xFF66BB6A),
-                                    Color(0xFF4CAF50)
-                                )
-
-                                isConnecting -> listOf(
-                                    Color(0xFFFCD34D),
-                                    Color(0xFFFBBF24),
-                                    Color(0xFFD97706)
-                                )
-
-                                else -> listOf(
-                                    Color(0xFF4A5060),
-                                    Color(0xFF3A4152),
-                                    Color(0xFF2A2F3C)
-                                )
-                            }
-                        )
+    val resource = if (isConnected) R.drawable.connected
+        else R.drawable.disconnect
+    var planetScale = 1f
+    var orbitAngle = 0f
+    if (isConnected) {
+        val transition = rememberInfiniteTransition(label = "connectedPlanet")
+        val pulse by transition.animateFloat(
+            initialValue = 0.97f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "planetPulse"
+        )
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "satelliteOrbit"
+        )
+        planetScale = pulse
+        orbitAngle = angle
+    }
+    Box(Modifier.size(152.dp), contentAlignment = Alignment.Center) {
+        Image(
+            bitmap = trimmedStatusImage(resource),
+            contentDescription = when {
+                isConnected -> "Disconnect VPN"
+                isLocked -> "Select a network"
+                else -> "Connect VPN"
+            },
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(148.dp)
+                .scale(planetScale)
+                .clickable(onClick = onClick)
+        )
+        if (isConnected) {
+            Canvas(Modifier.matchParentSize()) {
+                val radius = size.minDimension * 0.47f
+                val point = Offset(
+                    x = center.x + cos(orbitAngle) * radius,
+                    y = center.y + sin(orbitAngle) * radius
+                )
+                val glowRadius = 10.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFF1D2).copy(alpha = 0.95f),
+                            Color(0xFFFFB44C).copy(alpha = 0.5f),
+                            Color.Transparent
+                        ),
+                        center = point,
+                        radius = glowRadius
                     ),
-                contentAlignment = Alignment.Center
-            ) {
-                // Пока сеть не выбрана - на кнопке висит замок
-                if (isLocked && !isConnecting) {
-                    Text("🔒", fontSize = 26.sp)
+                    radius = glowRadius,
+                    center = point
+                )
+                drawCircle(Color(0xFFFFF8E8), radius = 2.5.dp.toPx(), center = point)
+            }
+        }
+        if (isLocked && !isConnected) {
+            Text("🔒", fontSize = 26.sp)
+        }
+    }
+}
+
+/** Status PNGs have large transparent margins; size the visible artwork consistently. */
+@Composable
+private fun trimmedStatusImage(resource: Int): androidx.compose.ui.graphics.ImageBitmap {
+    val resources = LocalContext.current.resources
+    return remember(resources, resource) {
+        val bitmap = BitmapFactory.decodeResource(resources, resource)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        var left = bitmap.width
+        var top = bitmap.height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if ((pixels[y * bitmap.width + x] ushr 24) > 20) {
+                    left = minOf(left, x)
+                    top = minOf(top, y)
+                    right = maxOf(right, x)
+                    bottom = maxOf(bottom, y)
                 }
             }
         }
+        if (right < left) bitmap.asImageBitmap()
+        else Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
+            .asImageBitmap()
     }
 }

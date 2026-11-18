@@ -1,5 +1,14 @@
 package com.example.nsu_vpn.ui.networks
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import com.example.nsu_vpn.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -25,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.components.SpaceBackground
+import com.example.nsu_vpn.ui.components.TwinklingStars
 import com.example.nsu_vpn.ui.theme.Orbitron
 
 /** Presentation only: render state and forward user actions. */
@@ -75,7 +85,17 @@ fun NetworksScreen(
         Toast.makeText(context, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        SpaceBackground()
+        if (hasNetworks) {
+            Image(
+                painter = painterResource(R.drawable.star_vpn_bg_default),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            SpaceBackground()
+        }
+        TwinklingStars()
 
         if (!hasNetworks) {
             WelcomeScreen(
@@ -103,36 +123,34 @@ fun NetworksScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 run {
-                    Text(
-                        text = "NSU VPN",
-                        style = TextStyle(
-                            fontFamily = Orbitron,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White
+                    // The original PNG includes transparent margins around the logo.
+                    Box(Modifier.fillMaxWidth().height(86.dp), contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.star_vpn_logo),
+                            contentDescription = "Star VPN",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.width(242.dp).requiredHeight(181.5.dp)
                         )
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
+                    }
 
                     Text(
                         text = when {
-                            isConnecting -> "CONNECTING..."
-                            isConnected -> "CONNECTED"
-                            isPowerLocked -> "SELECT A NETWORK"
-                            else -> "DISCONNECTED"
+                            isConnecting -> "connecting..."
+                            isConnected -> "connected"
+                            isPowerLocked -> "select a network"
+                            else -> "disconnected"
                         },
                         style = TextStyle(
                             fontFamily = Orbitron,
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            color = Color(0xFFFFF1D2),
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     )
                 }
 
                 if (hasNetworks) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     ConnectButton(
                         isConnected = isConnected,
@@ -156,11 +174,16 @@ fun NetworksScreen(
                 // Пока VPN не включён - предлагаем подключиться
                 // или создать свою сеть.
                 if (!isConnected) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(80.dp))
 
-                    PillButton(
-                        text = "CREATE NETWORK",
-                        primary = false,
+                    WelcomeButton(
+                        text = "create network",
+                        fontSize = 21.5f,
+                        modifier = Modifier.fillMaxWidth(0.9f),
+                        frameResource = R.drawable.new_platform,
+                        textColor = Color(0xFFFFF1D2),
+                        fontFamily = Orbitron,
+                        fontWeight = FontWeight.ExtraBold,
                         onClick = { if (!busy) showNameDialog = true }
                     )
                 }
@@ -292,6 +315,91 @@ fun NetworksScreen(
                 onShare = { shareLink(invitationLink) },
                 onCopy = { copyLink(invitationLink) },
                 onDismiss = onDismissInvitation
+            )
+        }
+    }
+}
+
+/** Coordinates follow the 720 × 1280 artwork; PNG transparency is part of the layout. */
+@Composable
+private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val artworkWidth = minOf(maxWidth, maxHeight * (720f / 1280f))
+        val artworkHeight = artworkWidth * (1280f / 720f)
+        val scale = artworkWidth.value / 720f
+
+        Box(Modifier.size(artworkWidth, artworkHeight)) {
+            Image(
+                painter = painterResource(R.drawable.star_vpn_logo),
+                contentDescription = "Star VPN",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = artworkHeight * 0.10f)
+                    .width(artworkWidth * 0.88f)
+                    .aspectRatio(1448f / 1086f)
+            )
+
+            WelcomeButton(
+                text = "connect",
+                fontSize = 52f * scale,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .offset(y = artworkHeight * 0.545f)
+                    .width(artworkWidth * 0.74f),
+                onClick = onConnect
+            )
+            WelcomeButton(
+                text = "create network",
+                fontSize = 43f * scale,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .offset(y = artworkHeight * 0.645f)
+                    .width(artworkWidth * 0.76f),
+                onClick = onCreateNetwork
+            )
+            Text(
+                text = "CONNECT OR CREATE A NETWORK TO START",
+                color = Color(0xFFD9DFDA),
+                fontSize = (20f * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .offset(y = artworkHeight * 0.768f)
+                    .fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeButton(
+    text: String,
+    fontSize: Float,
+    modifier: Modifier,
+    frameResource: Int = R.drawable.star_vpn_button,
+    textColor: Color = Color(0xFFF1D4A0),
+    fontFamily: FontFamily = Orbitron,
+    fontWeight: FontWeight = FontWeight.ExtraBold,
+    onClick: () -> Unit
+) {
+    Box(modifier.aspectRatio(2172f / 724f), contentAlignment = Alignment.Center) {
+        Image(
+            painter = painterResource(frameResource),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Only the visible frame handles taps, excluding the transparent PNG margins.
+        Box(
+            Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.56f).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = textColor,
+                fontFamily = fontFamily,
+                fontWeight = fontWeight,
+                fontSize = fontSize.sp,
+                maxLines = 1
             )
         }
     }
