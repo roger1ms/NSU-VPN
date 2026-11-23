@@ -343,6 +343,7 @@ private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
             WelcomeButton(
                 text = "connect",
                 fontSize = 52f * scale,
+                fontWeight = FontWeight.Normal,
                 modifier = Modifier.align(Alignment.TopCenter)
                     .offset(y = artworkHeight * 0.545f)
                     .width(artworkWidth * 0.74f),
@@ -351,6 +352,7 @@ private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
             WelcomeButton(
                 text = "create network",
                 fontSize = 43f * scale,
+                fontWeight = FontWeight.Normal,
                 modifier = Modifier.align(Alignment.TopCenter)
                     .offset(y = artworkHeight * 0.645f)
                     .width(artworkWidth * 0.76f),

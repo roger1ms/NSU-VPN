@@ -38,7 +38,7 @@ fun SpaceBackground() {
     val context = LocalContext.current
     val backgroundResource = remember {
         context.resources.getIdentifier(
-            "star_vpn_background",
+            "star_vpn_bg_default",
             "drawable",
             context.packageName
         )
