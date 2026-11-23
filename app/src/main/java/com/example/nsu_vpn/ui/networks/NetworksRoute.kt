@@ -26,6 +26,9 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
     LaunchedEffect(token, VpnConnectionState.isConnected, VpnConnectionState.isStopping) {
         if (!VpnConnectionState.isStopping) controller.refreshLoop()
     }
+    LaunchedEffect(controller, VpnConnectionState.activeConnection) {
+        controller.clearPingsForPreviousConnection()
+    }
     LaunchedEffect(VpnConnectionState.error) {
         VpnConnectionState.error?.let {
             Toast.makeText(context, it, Toast.LENGTH_LONG).show()
@@ -45,6 +48,6 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
         onRemoveNetwork = controller::removeNetwork,
         onShowInvitation = controller::showInvitation,
         onDismissInvitation = controller::dismissInvitation,
-        onPing = { Toast.makeText(context, "Ping is not implemented yet", Toast.LENGTH_SHORT).show() }
+        onPing = controller::ping
     )
 }

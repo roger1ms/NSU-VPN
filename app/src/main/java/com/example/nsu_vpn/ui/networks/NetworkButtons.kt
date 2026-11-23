@@ -1,5 +1,6 @@
 package com.example.nsu_vpn.ui.networks
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.*
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,10 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,8 @@ import com.example.nsu_vpn.R
 import com.example.nsu_vpn.ui.theme.Orbitron
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Кнопка «+» в заголовке списка сетей. */
 @Composable
@@ -105,6 +110,17 @@ fun ConnectButton(
     isLocked: Boolean,
     onClick: () -> Unit
 ) {
+    val resources = LocalContext.current.resources
+    val statusImages = remember(resources) { mutableStateMapOf<Int, ImageBitmap>() }
+    LaunchedEffect(resources) {
+        for (resource in listOf(R.drawable.disconnect, R.drawable.connecting, R.drawable.connected)) {
+            val image = withContext(Dispatchers.Default) {
+                loadTrimmedStatusImage(resources, resource)
+            }
+            if (image != null) statusImages[resource] = image
+        }
+    }
+
     if (isConnecting) {
         val transition = rememberInfiniteTransition(label = "connectingPlanet")
         val pulse by transition.animateFloat(
@@ -116,16 +132,15 @@ fun ConnectButton(
             ),
             label = "connectingPulse"
         )
-        val connectingImage = trimmedStatusImage(R.drawable.connecting)
         Box(
             modifier = Modifier.size(152.dp),
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                bitmap = connectingImage,
-                contentDescription = "Connecting",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(148.dp).scale(pulse)
+            VpnStatusImage(
+                bitmap = statusImages[R.drawable.connecting],
+                description = "Connecting",
+                modifier = Modifier.size(148.dp).scale(pulse),
+                connecting = true
             )
         }
         return
@@ -159,14 +174,13 @@ fun ConnectButton(
         orbitAngle = angle
     }
     Box(Modifier.size(152.dp), contentAlignment = Alignment.Center) {
-        Image(
-            bitmap = trimmedStatusImage(resource),
-            contentDescription = when {
+        VpnStatusImage(
+            bitmap = statusImages[resource],
+            description = when {
                 isConnected -> "Disconnect VPN"
                 isLocked -> "Select a network"
                 else -> "Connect VPN"
             },
-            contentScale = ContentScale.Fit,
             modifier = Modifier.size(148.dp)
                 .scale(planetScale)
                 .clickable(onClick = onClick)
@@ -201,30 +215,57 @@ fun ConnectButton(
     }
 }
 
-/** Status PNGs have large transparent margins; size the visible artwork consistently. */
 @Composable
-private fun trimmedStatusImage(resource: Int): androidx.compose.ui.graphics.ImageBitmap {
-    val resources = LocalContext.current.resources
-    return remember(resources, resource) {
-        val bitmap = BitmapFactory.decodeResource(resources, resource)
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        var left = bitmap.width
-        var top = bitmap.height
-        var right = -1
-        var bottom = -1
-        for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                if ((pixels[y * bitmap.width + x] ushr 24) > 20) {
-                    left = minOf(left, x)
-                    top = minOf(top, y)
-                    right = maxOf(right, x)
-                    bottom = maxOf(bottom, y)
-                }
+private fun VpnStatusImage(
+    bitmap: ImageBitmap?,
+    description: String,
+    modifier: Modifier,
+    connecting: Boolean = false
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap,
+                contentDescription = description,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+            connecting -> CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                color = Color.White,
+                strokeWidth = 2.dp
+            )
+            else -> Icon(
+                imageVector = Icons.Filled.PowerSettingsNew,
+                contentDescription = description,
+                tint = Color.White,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+    }
+}
+
+/** Status PNGs have large transparent margins. Crop before Compose scales the artwork. */
+private fun loadTrimmedStatusImage(resources: Resources, resource: Int): ImageBitmap? {
+    val options = BitmapFactory.Options().apply { inScaled = false }
+    val bitmap = BitmapFactory.decodeResource(resources, resource, options) ?: return null
+    val pixels = IntArray(bitmap.width)
+    var left = bitmap.width
+    var top = bitmap.height
+    var right = -1
+    var bottom = -1
+    for (y in 0 until bitmap.height) {
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+        for (x in pixels.indices) {
+            if ((pixels[x] ushr 24) > 20) {
+                left = minOf(left, x)
+                top = minOf(top, y)
+                right = maxOf(right, x)
+                bottom = maxOf(bottom, y)
             }
         }
-        if (right < left) bitmap.asImageBitmap()
-        else Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
-            .asImageBitmap()
     }
+    if (right < left) return bitmap.asImageBitmap()
+    return Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
+        .asImageBitmap()
 }

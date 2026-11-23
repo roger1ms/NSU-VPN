@@ -36,6 +36,7 @@ import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.components.SpaceBackground
 import com.example.nsu_vpn.ui.components.TwinklingStars
 import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.vpn.PingResult
 
 /** Presentation only: render state and forward user actions. */
 @Composable
@@ -52,7 +53,7 @@ fun NetworksScreen(
     onRemoveNetwork: (VpnNetwork, Boolean) -> Unit,
     onShowInvitation: (VpnNetwork) -> Unit,
     onDismissInvitation: () -> Unit,
-    onPing: (Device) -> Unit
+    onPing: (Int, Device) -> Unit
 ) {
     val context = LocalContext.current
     val networks = state.networks
@@ -250,8 +251,10 @@ fun NetworksScreen(
                             onToggle = {
                                 onExpandNetwork(if (expandedNetwork == network.id) null else network.id)
                             },
-                            pingResults = emptyMap(),
-                            onPing = onPing,
+                            pingSourceIp = state.localVpnIp.takeIf { state.activeNetworkId == network.id },
+                            pingResults = if (state.activeNetworkId == network.id) state.pingResults else emptyMap(),
+                            canPing = !busy && PingResult.Running !in state.pingResults.values,
+                            onPing = { onPing(network.id, it) },
                             // Свою сеть можно удалить (с подтверждением) или пригласить в неё,
                             // чужую — только покинуть.
                             onDelete = { if (!busy) networkToDelete = network },

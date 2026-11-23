@@ -28,6 +28,7 @@ import com.example.nsu_vpn.model.Device
 import com.example.nsu_vpn.R
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.vpn.PingResult
 
 /**
  * Карточка VPN-сети: тап по заголовку выбирает сеть
@@ -42,7 +43,9 @@ fun NetworkCard(
     isExpanded: Boolean,
     onSelect: () -> Unit,
     onToggle: () -> Unit,
-    pingResults: Map<String, Int>,
+    pingSourceIp: String?,
+    pingResults: Map<String, PingResult>,
+    canPing: Boolean,
     onPing: (Device) -> Unit,
     /// Удалить сеть (только для своих сетей).
     onDelete: () -> Unit,
@@ -207,7 +210,7 @@ fun NetworkCard(
                     .padding(start = 12.dp, bottom = 4.dp)
             ) {
                 network.members.forEach { member ->
-                    MemberItem(member, pingResults, onPing)
+                    MemberItem(member, pingSourceIp, pingResults, canPing, onPing)
                 }
             }
         }

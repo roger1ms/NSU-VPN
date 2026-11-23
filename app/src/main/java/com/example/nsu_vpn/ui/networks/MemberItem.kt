@@ -13,11 +13,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
 import com.example.nsu_vpn.model.NetworkMember
+import com.example.nsu_vpn.vpn.PingResult
+import com.example.nsu_vpn.vpn.VpnPing
 import com.example.nsu_vpn.ui.theme.Orbitron
 
 /** Участник раскрывается в список его устройств, зарегистрированных в этой сети. */
 @Composable
-fun MemberItem(member: NetworkMember, pingResults: Map<String, Int>, onPing: (Device) -> Unit) {
+fun MemberItem(
+    member: NetworkMember,
+    pingSourceIp: String?,
+    pingResults: Map<String, PingResult>,
+    canPing: Boolean,
+    onPing: (Device) -> Unit
+) {
     var expanded by remember(member.id) { mutableStateOf(false) }
     val statusColor = if (member.isOnline) Color(0xFF4ADE80) else Color(0xFF9AA4B2)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -45,7 +53,14 @@ fun MemberItem(member: NetworkMember, pingResults: Map<String, Int>, onPing: (De
                         fontFamily = Orbitron, fontSize = 10.sp, modifier = Modifier.padding(12.dp))
                 }
                 member.devices.forEach { device ->
-                    DeviceItem(device, pingResults[device.ip], { onPing(device) })
+                    val isPingTarget = pingSourceIp != null && VpnPing.canPing(pingSourceIp, device.ip)
+                    DeviceItem(
+                        device = device,
+                        pingResult = pingResults[device.ip],
+                        showPing = isPingTarget,
+                        pingEnabled = canPing,
+                        onPing = { onPing(device) }
+                    )
                 }
             }
         }

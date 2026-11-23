@@ -12,12 +12,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
 import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.vpn.PingResult
 
 // Цвета статуса: зелёный - онлайн, серый - оффлайн.
 private val StatusOnline = Color(0xFF4ADE80)
@@ -27,13 +29,13 @@ private val StatusOffline = Color(0xFF9AA4B2)
  * Карточка устройства в VPN-сети.
  *
  * @param device    данные устройства (иконка, имя, IP, статус)
- * @param pingMs    результат последнего пинга, если он уже был (иначе null)
- * @param onPing    нажатие на кнопку пинга (доступно только для онлайн-устройств)
  */
 @Composable
 fun DeviceItem(
     device: Device,
-    pingMs: Int?,
+    pingResult: PingResult?,
+    showPing: Boolean,
+    pingEnabled: Boolean,
     onPing: () -> Unit
 ) {
     val statusColor = if (device.isOnline) StatusOnline else StatusOffline
@@ -123,27 +125,31 @@ fun DeviceItem(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                if (device.isOnline) {
-                    // Кнопка «PING» — работает только для онлайн-устройств.
+                if (device.isOnline && showPing) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF4A90E2).copy(alpha = 0.25f))
-                            .clickable { onPing() }
+                            .clickable(enabled = pingEnabled, role = Role.Button, onClick = onPing)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = pingMs?.let { "$it ms" } ?: "PING",
+                            text = when (pingResult) {
+                                null -> "PING"
+                                PingResult.Running -> "PINGING…"
+                                is PingResult.Reply -> "${pingResult.milliseconds} ms"
+                                PingResult.NoReply -> "NO REPLY"
+                                PingResult.Unavailable -> "PING UNAVAILABLE"
+                            },
                             style = TextStyle(
                                 fontFamily = Orbitron,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (pingMs != null) StatusOnline else Color.White
+                                color = if (pingResult is PingResult.Reply) StatusOnline else Color.White
                             )
                         )
                     }
                 } else {
-                    // Для оффлайн-устройства пинг недоступен.
                     Text(
                         text = "—",
                         style = TextStyle(

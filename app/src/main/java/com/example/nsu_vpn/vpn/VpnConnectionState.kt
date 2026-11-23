@@ -12,14 +12,16 @@ object VpnConnectionState {
 
 
     /** true — сервер подтвердил heartbeat через поднятый туннель. */
-    var isConnected by mutableStateOf(false)
+    var activeConnection by mutableStateOf<VpnConnection?>(null)
         private set
+
+    val isConnected get() = activeConnection != null
 
     var isConnecting by mutableStateOf(false)
     var isStopping by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
-    fun update(connected: Boolean) {
-        isConnected = connected
+    fun update(connection: VpnConnection?) {
+        activeConnection = connection
     }
 }

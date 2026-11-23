@@ -2,14 +2,20 @@ package com.example.nsu_vpn.ui.networks
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import com.example.nsu_vpn.data.repository.NetworksRepository
+import com.example.nsu_vpn.model.Device
+import com.example.nsu_vpn.model.VpnConnection
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.session.SessionState
+import com.example.nsu_vpn.vpn.PingResult
 import com.example.nsu_vpn.vpn.VpnConnectionState
 import com.example.nsu_vpn.vpn.VpnController
+import com.example.nsu_vpn.vpn.VpnPing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -35,13 +41,52 @@ class NetworksController(
     private var preparingConnection by mutableStateOf(false)
     private var editing by mutableStateOf(false)
     private val refreshMutex = Mutex()
+    private var pingResults by mutableStateOf<Map<String, PingResult>>(emptyMap())
+    private var pingConnection by mutableStateOf<VpnConnection?>(null, referentialEqualityPolicy())
+    private var pingJob: Job? = null
 
     private val isCurrentSession get() = SessionState.authToken == token
     private val connecting get() = preparingConnection || VpnConnectionState.isConnecting
     private val busy get() = connecting || editing || VpnConnectionState.isStopping
 
-    val state get() = NetworksUiState(networks, VpnConnectionState.selectedNetworkId, expandedNetworkId,
-        VpnConnectionState.isConnected, connecting, busy, invitation)
+    val state: NetworksUiState
+        get() {
+            val connection = VpnConnectionState.activeConnection?.takeIf { it.token == token }
+            return NetworksUiState(
+                networks, VpnConnectionState.selectedNetworkId, expandedNetworkId,
+                connection != null, connecting, busy, invitation,
+                connection?.networkId, connection?.registration?.ip,
+                if (connection === pingConnection) pingResults else emptyMap()
+            )
+        }
+
+    fun clearPingsForPreviousConnection() {
+        if (pingConnection === VpnConnectionState.activeConnection) return
+        pingJob?.cancel()
+        pingJob = null
+        pingResults = emptyMap()
+        pingConnection = null
+    }
+
+    fun ping(networkId: Int, device: Device) {
+        val connection = VpnConnectionState.activeConnection ?: return
+        if (busy || !isCurrentSession || connection.token != token || connection.networkId != networkId) return
+        val network = networks.firstOrNull { it.id == networkId } ?: return
+        if (network.devices.none { it.ip == device.ip && it.isOnline }) return
+        val source = connection.registration.ip
+        if (!VpnPing.canPing(source, device.ip)) return
+
+        clearPingsForPreviousConnection()
+        if (pingJob?.isActive == true) return
+        pingConnection = connection
+        pingResults = pingResults + (device.ip to PingResult.Running)
+        pingJob = scope.launch {
+            val result = VpnPing.measure(source, device.ip)
+            if (isCurrentSession && VpnConnectionState.activeConnection === connection) {
+                pingResults = pingResults + (device.ip to result)
+            }
+        }
+    }
 
     private suspend fun refresh(selectNetworkId: Int? = null) = refreshMutex.withLock {
         if (!isCurrentSession) return@withLock
