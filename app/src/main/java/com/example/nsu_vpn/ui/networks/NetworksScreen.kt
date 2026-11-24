@@ -20,18 +20,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
+import com.example.nsu_vpn.model.NetworkMember
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.components.SpaceBackground
 import com.example.nsu_vpn.ui.components.TwinklingStars
@@ -42,6 +46,7 @@ import com.example.nsu_vpn.vpn.PingResult
 @Composable
 fun NetworksScreen(
     username: String,
+    viewerId: Int?,
     state: NetworksUiState,
     onOpenProfile: () -> Unit,
     onConnect: (Int) -> Unit,
@@ -52,7 +57,10 @@ fun NetworksScreen(
     onJoinNetwork: (String) -> Unit,
     onRemoveNetwork: (VpnNetwork, Boolean) -> Unit,
     onShowInvitation: (VpnNetwork) -> Unit,
+    onRotateInvitation: () -> Unit,
     onDismissInvitation: () -> Unit,
+    onRemoveMember: (networkId: Int, memberId: Int) -> Unit,
+    onRenameDevice: (deviceId: Int, name: String) -> Unit,
     onPing: (Int, Device) -> Unit
 ) {
     val context = LocalContext.current
@@ -67,6 +75,8 @@ fun NetworksScreen(
     var showNameDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var networkToDelete by remember { mutableStateOf<VpnNetwork?>(null) }
+    var memberToRemove by remember { mutableStateOf<Pair<VpnNetwork, NetworkMember>?>(null) }
+    var deviceToRename by remember { mutableStateOf<Device?>(null) }
     val allMembers = networks.flatMap { it.members }.groupBy { it.id }
     val onlineCount = allMembers.values.count { appearances -> appearances.any { it.isOnline } }
     val totalUsers = allMembers.size
@@ -77,13 +87,13 @@ fun NetworksScreen(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, link)
         }
-        context.startActivity(Intent.createChooser(intent, "Поделиться ссылкой"))
+        context.startActivity(Intent.createChooser(intent, "Share invite link"))
     }
 
     fun copyLink(link: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("NSU VPN", link))
-        Toast.makeText(context, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Invite link copied", Toast.LENGTH_SHORT).show()
     }
     Box(modifier = Modifier.fillMaxSize()) {
         if (hasNetworks) {
@@ -109,6 +119,9 @@ fun NetworksScreen(
                 .safeDrawingPadding()
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
+            val networkFrame = rememberTrimmedImage(R.drawable.platform)
+            val createNetworkFrame = rememberTrimmedImage(R.drawable.new_platform)
+
             // Верхняя панель: аватар (ведёт в профиль) + имя пользователя
             if (hasNetworks) {
                 TopPanel(
@@ -162,7 +175,7 @@ fun NetworksScreen(
                                 busy -> Unit
                                 isPowerLocked -> Toast.makeText(
                                     context,
-                                    "Сначала выберите сеть",
+                                    "Select a network first",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 isConnected -> onDisconnect()
@@ -174,14 +187,14 @@ fun NetworksScreen(
 
                 // Пока VPN не включён - предлагаем подключиться
                 // или создать свою сеть.
-                if (!isConnected) {
-                    Spacer(modifier = Modifier.height(80.dp))
+                if (!isConnected && !isConnecting) {
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     WelcomeButton(
                         text = "create network",
                         fontSize = 21.5f,
-                        modifier = Modifier.fillMaxWidth(0.9f),
-                        frameResource = R.drawable.new_platform,
+                        modifier = Modifier.fillMaxWidth(0.9f).height(50.dp),
+                        frame = createNetworkFrame,
                         textColor = Color(0xFFFFF1D2),
                         fontFamily = Orbitron,
                         fontWeight = FontWeight.ExtraBold,
@@ -245,6 +258,8 @@ fun NetworksScreen(
                     items(networks, key = { it.id }) { network ->
                         NetworkCard(
                             network = network,
+                            frame = networkFrame,
+                            viewerId = viewerId,
                             isSelected = selectedNetworkId == network.id,
                             isExpanded = expandedNetwork == network.id,
                             onSelect = { onSelectNetwork(network.id) },
@@ -259,7 +274,9 @@ fun NetworksScreen(
                             // чужую — только покинуть.
                             onDelete = { if (!busy) networkToDelete = network },
                             onLeave = { onRemoveNetwork(network, false) },
-                            onShare = { onShowInvitation(network) }
+                            onShare = { onShowInvitation(network) },
+                            onRemoveMember = { member -> if (!busy) memberToRemove = network to member },
+                            onRenameDevice = { device -> if (!busy) deviceToRename = device }
                         )
                     }
 
@@ -308,6 +325,34 @@ fun NetworksScreen(
             )
         }
 
+        memberToRemove?.let { (network, member) ->
+            NetworkActionDialog(
+                title = "Remove member?",
+                message = "Remove “${member.name}” from “${network.name}” and disconnect their devices?",
+                action = "Remove",
+                enabled = !busy,
+                onDismiss = { memberToRemove = null },
+                onConfirm = {
+                    memberToRemove = null
+                    onRemoveMember(network.id, member.id)
+                }
+            )
+        }
+
+        deviceToRename?.let { device ->
+            device.id?.let { id ->
+                RenameDeviceDialog(
+                    currentName = device.name,
+                    enabled = !busy,
+                    onDismiss = { deviceToRename = null },
+                    onConfirm = { name ->
+                        deviceToRename = null
+                        onRenameDevice(id, name)
+                    }
+                )
+            }
+        }
+
         // Ссылка-приглашение в свою сеть.
         state.invitation?.let { invitation ->
             val network = invitation.network
@@ -315,17 +360,20 @@ fun NetworksScreen(
             ShareNetworkDialog(
                 networkName = network.name,
                 link = invitationLink,
+                enabled = !busy,
                 onShare = { shareLink(invitationLink) },
                 onCopy = { copyLink(invitationLink) },
+                onRotate = onRotateInvitation,
                 onDismiss = onDismissInvitation
             )
         }
     }
 }
 
-/** Coordinates follow the 720 × 1280 artwork; PNG transparency is part of the layout. */
+/** Coordinates follow the 720 × 1280 welcome artwork. */
 @Composable
 private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
+    val frame = rememberTrimmedImage(R.drawable.star_vpn_button)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val artworkWidth = minOf(maxWidth, maxHeight * (720f / 1280f))
         val artworkHeight = artworkWidth * (1280f / 720f)
@@ -347,18 +395,22 @@ private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
                 text = "connect",
                 fontSize = 52f * scale,
                 fontWeight = FontWeight.Normal,
+                frame = frame,
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .offset(y = artworkHeight * 0.545f)
-                    .width(artworkWidth * 0.74f),
+                    .offset(y = artworkHeight * 0.575f)
+                    .width(artworkWidth * 0.74f)
+                    .height(artworkHeight * 0.078f),
                 onClick = onConnect
             )
             WelcomeButton(
                 text = "create network",
                 fontSize = 43f * scale,
                 fontWeight = FontWeight.Normal,
+                frame = frame,
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .offset(y = artworkHeight * 0.645f)
-                    .width(artworkWidth * 0.76f),
+                    .offset(y = artworkHeight * 0.677f)
+                    .width(artworkWidth * 0.76f)
+                    .height(artworkHeight * 0.078f),
                 onClick = onCreateNetwork
             )
             Text(
@@ -380,32 +432,34 @@ private fun WelcomeButton(
     text: String,
     fontSize: Float,
     modifier: Modifier,
-    frameResource: Int = R.drawable.star_vpn_button,
+    frame: ImageBitmap?,
     textColor: Color = Color(0xFFF1D4A0),
     fontFamily: FontFamily = Orbitron,
     fontWeight: FontWeight = FontWeight.ExtraBold,
     onClick: () -> Unit
 ) {
-    Box(modifier.aspectRatio(2172f / 724f), contentAlignment = Alignment.Center) {
-        Image(
-            painter = painterResource(frameResource),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
-        // Only the visible frame handles taps, excluding the transparent PNG margins.
-        Box(
-            Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.56f).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text,
-                color = textColor,
-                fontFamily = fontFamily,
-                fontWeight = fontWeight,
-                fontSize = fontSize.sp,
-                maxLines = 1
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF111D2A))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (frame != null) {
+            Image(
+                bitmap = frame,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.matchParentSize()
             )
         }
+        Text(
+            text = text,
+            color = textColor,
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize.sp,
+            maxLines = 1
+        )
     }
 }

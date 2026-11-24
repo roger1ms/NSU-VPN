@@ -39,6 +39,7 @@ class NetworksController(
     var invitation by mutableStateOf<NetworkInvitation?>(null)
         private set
     private var preparingConnection by mutableStateOf(false)
+    private var switchingNetwork by mutableStateOf(false)
     private var editing by mutableStateOf(false)
     private val refreshMutex = Mutex()
     private var pingResults by mutableStateOf<Map<String, PingResult>>(emptyMap())
@@ -46,7 +47,7 @@ class NetworksController(
     private var pingJob: Job? = null
 
     private val isCurrentSession get() = SessionState.authToken == token
-    private val connecting get() = preparingConnection || VpnConnectionState.isConnecting
+    private val connecting get() = switchingNetwork || preparingConnection || VpnConnectionState.isConnecting
     private val busy get() = connecting || editing || VpnConnectionState.isStopping
 
     val state: NetworksUiState
@@ -143,11 +144,19 @@ class NetworksController(
 
     fun selectNetwork(id: Int) {
         if (VpnConnectionState.selectedNetworkId == id) return
-        edit("Could not switch network") {
-            vpn.stopAndWait()
-            if (isCurrentSession) {
+        val reconnect = VpnConnectionState.activeConnection?.token == token
+        edit("Could not switch network", after = { target -> target?.let(::connect) }) {
+            switchingNetwork = reconnect
+            try {
+                val stopped = vpn.stopAndWait()
+                if (!isCurrentSession) return@edit null
+                check(!reconnect || stopped) { "Could not stop the previous connection" }
+                check(networks.any { it.id == id }) { "Network is no longer available" }
                 VpnConnectionState.selectedNetworkId = id
                 expandedNetworkId = id
+                id.takeIf { reconnect }
+            } finally {
+                switchingNetwork = false
             }
         }
     }
@@ -183,6 +192,26 @@ class NetworksController(
     fun showInvitation(network: VpnNetwork) = edit("Could not load invitation") {
         val link = repository.invitation(network.id)
         if (isCurrentSession) invitation = NetworkInvitation(network, link)
+    }
+
+    fun rotateInvitation() {
+        val current = invitation ?: return
+        edit("Could not generate a new link") {
+            val link = repository.rotateInvitation(current.network.id)
+            if (isCurrentSession && invitation === current) {
+                invitation = current.copy(link = link)
+            }
+        }
+    }
+
+    fun removeMember(networkId: Int, userId: Int) = edit("Could not remove member") {
+        repository.removeMember(networkId, userId)
+        refresh()
+    }
+
+    fun renameDevice(deviceId: Int, name: String) = edit("Could not rename device") {
+        repository.renameDevice(deviceId, name)
+        refresh()
     }
 
     fun dismissInvitation() { invitation = null }

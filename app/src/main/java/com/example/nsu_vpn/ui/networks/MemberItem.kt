@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +28,9 @@ fun MemberItem(
     pingSourceIp: String?,
     pingResults: Map<String, PingResult>,
     canPing: Boolean,
-    onPing: (Device) -> Unit
+    onPing: (Device) -> Unit,
+    onRemove: (() -> Unit)?,
+    onRenameDevice: ((Device) -> Unit)?
 ) {
     var expanded by remember(member.id) { mutableStateOf(false) }
     val statusColor = if (member.isOnline) Color(0xFF4ADE80) else Color(0xFF9AA4B2)
@@ -43,6 +49,16 @@ fun MemberItem(
             }
             Text(if (member.isOnline) "ONLINE" else "OFFLINE", color = statusColor,
                 fontFamily = Orbitron, fontSize = 10.sp)
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.PersonRemove,
+                        contentDescription = "Remove member",
+                        tint = Color(0xFFF87171),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             Text(if (expanded) "⌄" else "›", color = Color(0xFF4A90E2),
                 modifier = Modifier.padding(start = 12.dp), fontSize = 22.sp)
         }
@@ -56,10 +72,14 @@ fun MemberItem(
                     val isPingTarget = pingSourceIp != null && VpnPing.canPing(pingSourceIp, device.ip)
                     DeviceItem(
                         device = device,
+                        isLocalDevice = device.ip == pingSourceIp,
                         pingResult = pingResults[device.ip],
                         showPing = isPingTarget,
                         pingEnabled = canPing,
-                        onPing = { onPing(device) }
+                        onPing = { onPing(device) },
+                        onRename = onRenameDevice?.takeIf { device.id != null }?.let { rename ->
+                            { rename(device) }
+                        }
                     )
                 }
             }

@@ -115,7 +115,7 @@ fun ConnectButton(
     LaunchedEffect(resources) {
         for (resource in listOf(R.drawable.disconnect, R.drawable.connecting, R.drawable.connected)) {
             val image = withContext(Dispatchers.Default) {
-                loadTrimmedStatusImage(resources, resource)
+                loadTrimmedImage(resources, resource)
             }
             if (image != null) statusImages[resource] = image
         }
@@ -245,8 +245,19 @@ private fun VpnStatusImage(
     }
 }
 
-/** Status PNGs have large transparent margins. Crop before Compose scales the artwork. */
-private fun loadTrimmedStatusImage(resources: Resources, resource: Int): ImageBitmap? {
+/** Share a cropped background across the buttons or cards on this screen. */
+@Composable
+internal fun rememberTrimmedImage(resource: Int): ImageBitmap? {
+    val resources = LocalContext.current.resources
+    val image = remember(resources, resource) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(resources, resource) {
+        image.value = withContext(Dispatchers.Default) { loadTrimmedImage(resources, resource) }
+    }
+    return image.value
+}
+
+/** Crop transparent margins before Compose scales the artwork. */
+private fun loadTrimmedImage(resources: Resources, resource: Int): ImageBitmap? {
     val options = BitmapFactory.Options().apply { inScaled = false }
     val bitmap = BitmapFactory.decodeResource(resources, resource, options) ?: return null
     val pixels = IntArray(bitmap.width)

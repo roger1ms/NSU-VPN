@@ -1,6 +1,7 @@
 package com.example.nsu_vpn.ui.networks
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -14,18 +15,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
-import com.example.nsu_vpn.R
+import com.example.nsu_vpn.model.NetworkMember
 import com.example.nsu_vpn.model.VpnNetwork
 import com.example.nsu_vpn.ui.theme.Orbitron
 import com.example.nsu_vpn.vpn.PingResult
@@ -39,6 +39,8 @@ import com.example.nsu_vpn.vpn.PingResult
 @Composable
 fun NetworkCard(
     network: VpnNetwork,
+    frame: ImageBitmap?,
+    viewerId: Int?,
     isSelected: Boolean,
     isExpanded: Boolean,
     onSelect: () -> Unit,
@@ -52,9 +54,12 @@ fun NetworkCard(
     /// Аккаунт покидает чужую сеть вместе со всеми своими устройствами.
     onLeave: () -> Unit,
     /// Показать ссылку-приглашение (только для своих сетей).
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onRemoveMember: (NetworkMember) -> Unit,
+    onRenameDevice: (Device) -> Unit
 ) {
     val onlineInNetwork = network.members.count { it.isOnline }
+    val frameShape = RoundedCornerShape(16.dp)
 
     //кручение стрелки при раскрытии
     val arrowRotation by animateFloatAsState(
@@ -68,31 +73,33 @@ fun NetworkCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
+                .clip(frameShape)
+                .background(Color(0xFF0A1521))
                 .then(
                     if (isSelected) {
                         Modifier.border(
                             width = 1.5.dp,
                             color = Color(0xFF4A90E2),
-                            shape = RoundedCornerShape(16.dp)
+                            shape = frameShape
                         )
                     } else {
                         Modifier
                     }
                 )
-                .clipToBounds()
                 .clickable {
                     // Выбор сети разблокирует включение; повторный тап сворачивает
                     if (isSelected) onToggle() else onSelect()
                 },
             contentAlignment = Alignment.Center
         ) {
-            Image(
-                painter = painterResource(R.drawable.platform),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                // Enlarge vertically to compensate for the PNG's transparent margins.
-                modifier = Modifier.matchParentSize().graphicsLayer { scaleY = 1.8f }
-            )
+            if (frame != null) {
+                Image(
+                    bitmap = frame,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -210,7 +217,18 @@ fun NetworkCard(
                     .padding(start = 12.dp, bottom = 4.dp)
             ) {
                 network.members.forEach { member ->
-                    MemberItem(member, pingSourceIp, pingResults, canPing, onPing)
+                    val isViewer = member.id == viewerId
+                    MemberItem(
+                        member = member,
+                        pingSourceIp = pingSourceIp,
+                        pingResults = pingResults,
+                        canPing = canPing,
+                        onPing = onPing,
+                        onRemove = if (network.isMine && viewerId != null && !isViewer) {
+                            { onRemoveMember(member) }
+                        } else null,
+                        onRenameDevice = onRenameDevice.takeIf { isViewer }
+                    )
                 }
             }
         }

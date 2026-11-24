@@ -31,7 +31,7 @@ fun NameNetworkDialog(
         containerColor = Color(0xFF15121F),
         title = {
             Text(
-                text = "НОВАЯ СЕТЬ",
+                text = "NEW NETWORK",
                 style = TextStyle(
                     fontFamily = Orbitron,
                     fontSize = 16.sp,
@@ -45,7 +45,7 @@ fun NameNetworkDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                placeholder = { Text("Название сети") },
+                placeholder = { Text("Network name") },
                 modifier = Modifier.fillMaxWidth(),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.White.copy(alpha = 0.10f),
@@ -105,7 +105,7 @@ fun JoinNetworkDialog(
         containerColor = Color(0xFF15121F),
         title = {
             Text(
-                text = "ПОДКЛЮЧИТЬСЯ",
+                text = "JOIN NETWORK",
                 style = TextStyle(
                     fontFamily = Orbitron,
                     fontSize = 16.sp,
@@ -117,7 +117,7 @@ fun JoinNetworkDialog(
         text = {
             Column {
                 Text(
-                    text = "Вставь ссылку-приглашение, которую прислал владелец сети.",
+                    text = "Paste the invite link shared by the network owner.",
                     style = TextStyle(
                         fontFamily = Orbitron,
                         fontSize = 12.sp,
@@ -184,16 +184,34 @@ fun JoinNetworkDialog(
 fun ShareNetworkDialog(
     networkName: String,
     link: String,
+    enabled: Boolean,
     onShare: () -> Unit,
     onCopy: () -> Unit,
+    onRotate: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var confirmRotation by remember(link) { mutableStateOf(false) }
+    if (confirmRotation) {
+        NetworkActionDialog(
+            title = "Generate new link?",
+            message = "The previous invite link will stop working.",
+            action = "Generate",
+            enabled = enabled,
+            onDismiss = { confirmRotation = false },
+            onConfirm = {
+                confirmRotation = false
+                onRotate()
+            }
+        )
+        return
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF15121F),
         title = {
             Text(
-                text = "ПРИГЛАСИТЬ В СЕТЬ",
+                text = "INVITE TO NETWORK",
                 style = TextStyle(
                     fontFamily = Orbitron,
                     fontSize = 16.sp,
@@ -205,7 +223,7 @@ fun ShareNetworkDialog(
         text = {
             Column {
                 Text(
-                    text = "Отправь эту ссылку тому, кого приглашаешь в «$networkName».",
+                    text = "Share this link with anyone you want to invite to “$networkName”.",
                     style = TextStyle(
                         fontFamily = Orbitron,
                         fontSize = 12.sp,
@@ -233,7 +251,7 @@ fun ShareNetworkDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                TextButton(onClick = onCopy) {
+                TextButton(onClick = onCopy, enabled = enabled) {
                     Text(
                         text = "COPY",
                         style = TextStyle(
@@ -243,10 +261,13 @@ fun ShareNetworkDialog(
                         )
                     )
                 }
+                TextButton(onClick = { confirmRotation = true }, enabled = enabled) {
+                    Text("Generate new link", color = Color(0xFF9CC5FF))
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onShare) {
+            TextButton(onClick = onShare, enabled = enabled) {
                 Text(
                     text = "SHARE",
                     style = TextStyle(
@@ -272,6 +293,64 @@ fun ShareNetworkDialog(
     )
 }
 
+@Composable
+fun NetworkActionDialog(
+    title: String,
+    message: String,
+    action: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    MaterialTheme(colorScheme = NetworkActionColors) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onConfirm, enabled = enabled) { Text(action) }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun RenameDeviceDialog(
+    currentName: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var name by remember(currentName) { mutableStateOf(currentName) }
+    val updatedName = name.trim()
+    MaterialTheme(colorScheme = NetworkActionColors) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Rename device") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Device name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onConfirm(updatedName) },
+                    enabled = enabled && updatedName.length in 1..100 && updatedName != currentName
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        )
+    }
+}
+
+private val NetworkActionColors = darkColorScheme(primary = Color(0xFF9CC5FF))
 
 /**
  * Подтверждение удаления сети. Действие разрушительное:
@@ -291,7 +370,7 @@ fun DeleteNetworkDialog(
         containerColor = Color(0xFF15121F),
         title = {
             Text(
-                text = "УДАЛИТЬ СЕТЬ?",
+                text = "DELETE NETWORK?",
                 style = TextStyle(
                     fontFamily = Orbitron,
                     fontSize = 16.sp,
@@ -303,9 +382,9 @@ fun DeleteNetworkDialog(
         text = {
             Text(
                 text = if (deviceCount > 0) {
-                    "Сеть «$networkName» и все её устройства ($deviceCount) будут удалены. Отменить это нельзя."
+                    "This will permanently delete “$networkName” and its device registrations ($deviceCount)."
                 } else {
-                    "Сеть «$networkName» будет удалена. Отменить это нельзя."
+                    "This will permanently delete “$networkName”."
                 },
                 style = TextStyle(
                     fontFamily = Orbitron,

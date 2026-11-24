@@ -18,6 +18,9 @@ class NetworksRepository(private val api: BackendApi, private val token: String)
     }
 
     suspend fun invitation(networkId: Int): String = api.inviteLink(networkId, token)
+    suspend fun rotateInvitation(networkId: Int): String = api.rotateInvite(networkId, token)
     suspend fun delete(networkId: Int) = api.deleteNetwork(networkId, token)
     suspend fun leave(networkId: Int) = api.leave(networkId, token)
+    suspend fun removeMember(networkId: Int, userId: Int) = api.removeMember(networkId, userId, token)
+    suspend fun renameDevice(deviceId: Int, name: String) = api.renameDevice(deviceId, name, token)
 }

@@ -37,6 +37,7 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
     }
     NetworksScreen(
         username = SessionState.username,
+        viewerId = SessionState.userId,
         state = controller.state,
         onOpenProfile = onOpenProfile,
         onConnect = controller::connect,
@@ -47,7 +48,10 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
         onJoinNetwork = controller::joinNetwork,
         onRemoveNetwork = controller::removeNetwork,
         onShowInvitation = controller::showInvitation,
+        onRotateInvitation = controller::rotateInvitation,
         onDismissInvitation = controller::dismissInvitation,
+        onRemoveMember = controller::removeMember,
+        onRenameDevice = controller::renameDevice,
         onPing = controller::ping
     )
 }

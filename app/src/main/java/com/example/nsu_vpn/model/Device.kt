@@ -14,5 +14,6 @@ data class Device(
     val name: String,
     val ip: String,
     val isOnline: Boolean,
-    val icon: String
+    val icon: String,
+    val id: Int? = null
 )
