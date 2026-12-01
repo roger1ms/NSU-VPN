@@ -3,6 +3,7 @@ import binascii
 import logging
 import sqlite3
 import subprocess
+from collections import defaultdict
 from contextlib import asynccontextmanager, contextmanager
 from threading import Lock
 
@@ -12,20 +13,30 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 if __package__:
     from . import db
+    from .rate_limit import RateLimiter
 else:
     import db
+    from rate_limit import RateLimiter
 
-WG_CONFIG = "/etc/amnezia/amneziawg/wg0.conf"
+WG_INTERFACE = "wg0"
+WG_CONFIG = f"/etc/amnezia/amneziawg/{WG_INTERFACE}.conf"
 WG_PUBKEY_FILE = "/etc/amnezia/amneziawg/server_public.key"
 SERVER_IP = "168.113.158.99"
+NFT_TABLE = "inet nsuvpn_isolation"
 WANTED = {"jc", "jmin", "jmax", "s1", "s2", "h1", "h2", "h3", "h4"}
 COMMAND_TIMEOUT = 10
+MIN_USERNAME_LENGTH = 3
+MIN_PASSWORD_LENGTH = 7
 logger = logging.getLogger(__name__)
 vpn_lock = Lock()
 vpn_ready = False
+
+firewall_network_sizes = {}
 OBFUSCATION = {}
 ENDPOINT = ""
 SERVER_PUBLIC_KEY = ""
+login_limiter = RateLimiter(limit=10, window_seconds=60)
+signup_limiter = RateLimiter(limit=5, window_seconds=60 * 60)
 
 
 def load_config():
@@ -38,30 +49,115 @@ def load_config():
     return config
 
 
-def run_command(args):
-    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
+def run_command(args, *, script=None):
+    return subprocess.run(args, input=script, check=True, capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
 
 
 def add_peer(public_key, ip):
-    run_command(["awg", "set", "wg0", "peer", public_key, "allowed-ips", f"{ip}/32"])
+    run_command(["awg", "set", WG_INTERFACE, "peer", public_key, "allowed-ips", f"{ip}/32"])
 
 
 def drop_peer(public_key):
-    run_command(["awg", "set", "wg0", "peer", public_key, "remove"])
+    run_command(["awg", "set", WG_INTERFACE, "peer", public_key, "remove"])
 
 
 def save_peers():
-    run_command(["awg-quick", "save", "wg0"])
+    run_command(["awg-quick", "save", WG_INTERFACE])
 
 
-def restore_peers(keys):
-    expected = db.active_peers()
+def restore_peers(keys, expected):
     for key in keys:
         if key in expected:
-            add_peer(key, expected[key])
+            ip, _ = expected[key]
+            add_peer(key, ip)
         else:
             drop_peer(key)
     save_peers()
+
+
+def group_peer_addresses(peers):
+    networks = defaultdict(list)
+    for address, network_id in peers.values():
+        networks[network_id].append(address)
+    return networks
+
+
+def create_network_rules(network_id):
+    return [
+        f"add set {NFT_TABLE} members_{network_id} {{ type ipv4_addr; }}",
+        f"add chain {NFT_TABLE} network_{network_id}",
+        f"add rule {NFT_TABLE} network_{network_id} ip daddr @members_{network_id} accept",
+    ]
+
+
+def run_nft_batch(rules):
+    run_command(["nft", "-f", "-"], script="\n".join(rules) + "\n")
+
+
+def set_peer_networks(peers):
+    """Rebuild the VPN isolation table at startup or when recovering from a failure."""
+    networks = group_peer_addresses(peers)
+
+    rules = [
+        f"destroy table {NFT_TABLE}",
+        f"add table {NFT_TABLE}",
+        f"add chain {NFT_TABLE} forward {{ type filter hook forward priority -5; policy accept; }}",
+        f"add chain {NFT_TABLE} peers",
+        f"add map {NFT_TABLE} network_by_source {{ type ipv4_addr : verdict; }}",
+        f'add rule {NFT_TABLE} forward iifname "{WG_INTERFACE}" oifname "{WG_INTERFACE}" jump peers',
+        f"add rule {NFT_TABLE} peers ip saddr vmap @network_by_source",
+        f"add rule {NFT_TABLE} peers counter drop",
+    ]
+    for network_id, addresses in networks.items():
+        address_list = ", ".join(addresses)
+        sources = ", ".join(f"{ip} : jump network_{network_id}" for ip in addresses)
+        rules.extend(create_network_rules(network_id))
+        rules.extend([
+            f"add element {NFT_TABLE} members_{network_id} {{ {address_list} }}",
+            f"add element {NFT_TABLE} network_by_source {{ {sources} }}",
+        ])
+
+    run_nft_batch(rules)
+    firewall_network_sizes.clear()
+    firewall_network_sizes.update({network_id: len(addresses) for network_id, addresses in networks.items()})
+
+
+def update_peer_elements(peers, *, add):
+    """Update only the peer addresses and groups involved in the current change."""
+    if not peers:
+        return
+
+    rules = []
+    new_sizes = {}
+    operation = "add" if add else "delete"
+    for network_id, addresses in group_peer_addresses(peers).items():
+        old_size = firewall_network_sizes.get(network_id, 0)
+        new_size = old_size + len(addresses) if add else old_size - len(addresses)
+        if new_size < 0:
+            raise RuntimeError("Firewall peer count is out of sync")
+
+        if old_size == 0:
+            rules.extend(create_network_rules(network_id))
+        address_list = ", ".join(addresses)
+        sources = ", ".join(f"{ip} : jump network_{network_id}" for ip in addresses) if add else address_list
+        rules.extend([
+            f"{operation} element {NFT_TABLE} network_by_source {{ {sources} }}",
+            f"{operation} element {NFT_TABLE} members_{network_id} {{ {address_list} }}",
+        ])
+        if new_size == 0:
+            rules.extend([
+                f"flush chain {NFT_TABLE} network_{network_id}",
+                f"delete chain {NFT_TABLE} network_{network_id}",
+                f"delete set {NFT_TABLE} members_{network_id}",
+            ])
+        new_sizes[network_id] = new_size
+
+    run_nft_batch(rules)
+    for network_id, size in new_sizes.items():
+        if size:
+            firewall_network_sizes[network_id] = size
+        else:
+            firewall_network_sizes.pop(network_id)
 
 
 @contextmanager
@@ -69,12 +165,17 @@ def vpn_change(keys):
     global vpn_ready
     if not vpn_ready:
         raise HTTPException(status_code=503, detail="VPN state requires recovery")
+    keys = set(keys)
     try:
+        update_peer_elements(db.active_peers(keys), add=False)
         yield
+        update_peer_elements(db.active_peers(keys), add=True)
     except Exception:
         logger.exception("Не удалось завершить изменение VPN")
         try:
-            restore_peers(keys)
+            expected = db.active_peers()
+            restore_peers(keys, expected)
+            set_peer_networks(expected)
         except Exception:
             vpn_ready = False
             logger.exception("Не удалось восстановить VPN; изменения заблокированы до перезапуска")
@@ -93,9 +194,12 @@ async def lifespan(app):
         SERVER_PUBLIC_KEY = source.read().strip()
 
     with vpn_lock:
-        actual = set(run_command(["awg", "show", "wg0", "peers"]).stdout.split())
-        restore_peers(actual | set(db.active_peers()))
+        set_peer_networks({})
+        actual = set(run_command(["awg", "show", WG_INTERFACE, "peers"]).stdout.split())
+        expected = db.active_peers()
+        restore_peers(actual | expected.keys(), expected)
         db.reset_online()
+        set_peer_networks(expected)
         vpn_ready = True
     yield
     vpn_ready = False
@@ -155,6 +259,34 @@ class RegisterRequest(DeviceRequest):
     name: str = Field(min_length=1, max_length=100)
 
 
+class UpdateDeviceRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Name must not be blank")
+        return value
+
+
+def check_rate_limit(request, limiter):
+    client = request.client.host if request.client else "unknown"
+    retry_after = limiter.retry_after(client)
+    if retry_after:
+        raise HTTPException(status_code=429, detail="Too many attempts; retry later",
+                            headers={"Retry-After": str(retry_after)})
+
+
+def limit_login(request: Request):
+    check_rate_limit(request, login_limiter)
+
+
+def limit_signup(request: Request):
+    check_rate_limit(request, signup_limiter)
+
+
 def current_session(authorization: str | None = Header(default=None)):
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token or len(token) > 256:
@@ -192,8 +324,12 @@ def health():
     return {"status": "ok", "api_version": 2}
 
 
-@app.post("/signup")
+@app.post("/signup", dependencies=[Depends(limit_signup)])
 def signup(body: LoginRequest):
+    if len(body.username.strip()) < MIN_USERNAME_LENGTH:
+        raise HTTPException(status_code=422, detail=f"Username must be at least {MIN_USERNAME_LENGTH} characters")
+    if len(body.password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=422, detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     try:
         user_id = db.create_user(body.username, body.password)
     except sqlite3.IntegrityError:
@@ -203,7 +339,7 @@ def signup(body: LoginRequest):
     return db.create_session(user_id)
 
 
-@app.post("/login")
+@app.post("/login", dependencies=[Depends(limit_login)])
 def login(body: LoginRequest):
     user_id = db.authenticate(body.username, body.password)
     if user_id is None:
@@ -225,15 +361,13 @@ def networks(user_id=Depends(current_user)):
 @app.get("/networks/{network_id}")
 def network(network_id: int, user_id=Depends(current_user)):
     info = require_member(network_id, user_id)
-    return {"id": info["id"], "name": info["name"], "subnet": info["subnet"], "owner_id": info["user_id"]}
+    return {"id": info["id"], "name": info["name"], "subnet": str(db.VPN_POOL),
+            "owner_id": info["user_id"]}
 
 
 @app.post("/networks")
 def create_network(body: NetworkRequest, user_id=Depends(current_user)):
-    info = db.create_network(user_id, body.name)
-    if info is None:
-        raise HTTPException(status_code=409, detail="No free subnet left")
-    return info
+    return db.create_network(user_id, body.name)
 
 
 @app.delete("/networks/{network_id}")
@@ -247,7 +381,28 @@ def delete_network(network_id: int, user_id=Depends(current_user)):
             for key in keys:
                 drop_peer(key)
             save_peers()
-            db.remove_network(network_id)
+            if not db.remove_network(network_id):
+                raise RuntimeError("Network disappeared during deletion")
+    return {"status": "ok"}
+
+
+@app.delete("/networks/{network_id}/members/{target_user_id}")
+def delete_member(network_id: int, target_user_id: int, user_id=Depends(current_user)):
+    with vpn_lock:
+        info = require_member(network_id, user_id)
+        if info["user_id"] != user_id:
+            raise HTTPException(status_code=403, detail="Only the owner can delete other users from network")
+        if user_id == target_user_id:
+            raise HTTPException(status_code=403, detail="Owner must delete the network instead")
+        if not db.is_member(network_id, target_user_id):
+            raise HTTPException(status_code=404, detail="There is no such user in this network")
+        keys = db.active_keys(network_id, target_user_id)
+        with vpn_change(keys):
+            for key in keys:
+                drop_peer(key)
+            save_peers()
+            if not db.leave_network(network_id, target_user_id):
+                raise RuntimeError("Network membership disappeared during removal")
     return {"status": "ok"}
 
 
@@ -256,6 +411,14 @@ def invite(network_id: int, user_id=Depends(current_user)):
     token = db.get_invite_token(network_id, user_id)
     if token is None:
         raise HTTPException(status_code=403, detail="Only the owner can get the invitation")
+    return {"link": f"nsuvpn://join/{token}"}
+
+
+@app.post("/networks/{network_id}/invite/rotate")
+def rotate_invite(network_id: int, user_id=Depends(current_user)):
+    token = db.rotate_invite_token(network_id, user_id)
+    if token is None:
+        raise HTTPException(status_code=403, detail="Only the owner can rotate the invitation")
     return {"link": f"nsuvpn://join/{token}"}
 
 
@@ -293,18 +456,28 @@ def leave(network_id: int, user_id=Depends(current_user)):
 def register(body: RegisterRequest, user_id=Depends(current_user)):
     with vpn_lock:
         require_member(body.network_id, user_id)
-        device_id = db.register_device(user_id, body.name, body.public_key)
+        try:
+            device_id = db.register_device(user_id, body.name, body.public_key)
+        except db.AddressPoolExhausted:
+            raise HTTPException(status_code=409, detail="No free device address left") from None
         if device_id is None:
             raise HTTPException(status_code=403, detail="Device belongs to another account")
         ip = db.register_network_device(body.network_id, device_id)
         if ip is None:
-            raise HTTPException(status_code=409, detail="No address available")
+            raise HTTPException(status_code=403, detail="Network membership required")
         with vpn_change([body.public_key]):
             add_peer(body.public_key, ip)
             save_peers()
             db.activate_device(body.network_id, device_id)
     return {"ip": ip, "server_public_key": SERVER_PUBLIC_KEY,
             "endpoint": ENDPOINT, "obfuscation": OBFUSCATION}
+
+
+@app.patch("/devices/{device_id}")
+def update_device_name(body: UpdateDeviceRequest, device_id: int, user_id=Depends(current_user)):
+    if not db.update_device_name(device_id, user_id, body.name):
+        raise HTTPException(status_code=404, detail="Device not found")
+    return {"status": "ok"}
 
 
 @app.post("/heartbeat")
