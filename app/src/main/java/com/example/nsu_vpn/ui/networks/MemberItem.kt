@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,9 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.model.Device
 import com.example.nsu_vpn.model.NetworkMember
+import com.example.nsu_vpn.ui.components.DestructiveButtonTint
+import com.example.nsu_vpn.ui.components.glassButton
+import com.example.nsu_vpn.ui.theme.AppFontFamily
 import com.example.nsu_vpn.vpn.PingResult
 import com.example.nsu_vpn.vpn.VpnPing
-import com.example.nsu_vpn.ui.theme.Orbitron
 
 /** Участник раскрывается в список его устройств, зарегистрированных в этой сети. */
 @Composable
@@ -43,14 +44,17 @@ fun MemberItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(member.name, color = Color.White, fontFamily = Orbitron, fontSize = 14.sp)
+                Text(member.name, color = Color.White, fontFamily = AppFontFamily, fontSize = 14.sp)
                 Text("${member.devices.size} DEVICES", color = Color.White.copy(alpha = 0.5f),
-                    fontFamily = Orbitron, fontSize = 10.sp)
+                    fontFamily = AppFontFamily, fontSize = 10.sp)
             }
             Text(if (member.isOnline) "ONLINE" else "OFFLINE", color = statusColor,
-                fontFamily = Orbitron, fontSize = 10.sp)
+                fontFamily = AppFontFamily, fontSize = 10.sp)
             if (onRemove != null) {
-                IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+                Box(
+                    modifier = Modifier.size(40.dp).glassButton(onClick = onRemove, tint = DestructiveButtonTint),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Filled.PersonRemove,
                         contentDescription = "Remove member",
@@ -66,7 +70,7 @@ fun MemberItem(
             Column(Modifier.padding(start = 12.dp)) {
                 if (member.devices.isEmpty()) {
                     Text("NO DEVICES IN THIS NETWORK", color = Color.White.copy(alpha = 0.5f),
-                        fontFamily = Orbitron, fontSize = 10.sp, modifier = Modifier.padding(12.dp))
+                        fontFamily = AppFontFamily, fontSize = 10.sp, modifier = Modifier.padding(12.dp))
                 }
                 member.devices.forEach { device ->
                     val isPingTarget = pingSourceIp != null && VpnPing.canPing(pingSourceIp, device.ip)

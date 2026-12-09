@@ -28,6 +28,10 @@ fun TwinklingStars() {
             // Spread points across the screen and keep positions stable between frames.
             TwinklingStar(
                 x = (index % 3 + Random.nextFloat() * 0.8f + 0.1f) / 3f,
+                // index % 3 — колонка 0..2
+// Random*0.8 + 0.1 — смещение 0.1..0.9 внутри ячейки
+// / 3f — нормировка в 0..1
+// x — итоговая X
                 y = (index / 3 + Random.nextFloat() * 0.8f + 0.1f) / 5f,
                 radius = 1.8f + Random.nextFloat() * 0.9f,
                 phase = Random.nextFloat() * (2 * PI).toFloat(),
@@ -47,10 +51,10 @@ fun TwinklingStars() {
     )
     Canvas(Modifier.fillMaxSize()) {
         stars.forEach { star ->
-            val wave = (0.5f - 0.5f * cos(progress * star.cycles + star.phase))
+            val wave = (0.5f - 0.5f * cos(progress * star.cycles + star.phase))//Тот же приём, что с sin в звёздах, только чере \cosи со знаком минус — чтобы wave начинался с 0 (тёмная звезда) и нарастал
             val alpha = wave * wave * 0.95f
-            val point = Offset(star.x * size.width, star.y * size.height)
-            val glowRadius = (star.radius * (4f + wave * 3f)).dp.toPx()
+            val point = Offset(star.x * size.width, star.y * size.height)//x, y хранятся в 0..1(нормализованные). Умножаем на размер холста → получаем пиксели
+            val glowRadius = (star.radius * (4f + wave * 3f)).dp.toPx()//коэффициент 4..7. Умножаем на базовый радиус → свечение в 4..7 раз больше ядра. Чем ярче звезда (wave), тем больше ореол
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -66,7 +70,7 @@ fun TwinklingStars() {
             )
             drawCircle(
                 color = Color(0xFFFFF1D2).copy(alpha = alpha),
-                radius = (star.radius * (0.6f + wave * 0.4f)).dp.toPx(),
+                radius = (star.radius * (0.6f + wave * 0.4f)).dp.toPx(),//Ядро пульсирует от 60% до 100% базового радиуса в такт яркости.
                 center = point
             )
         }

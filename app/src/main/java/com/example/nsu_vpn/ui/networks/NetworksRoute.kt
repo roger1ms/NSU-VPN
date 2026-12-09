@@ -1,5 +1,6 @@
 package com.example.nsu_vpn.ui.networks
 
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,7 +14,7 @@ import com.example.nsu_vpn.vpn.VpnController
 
 /** Connects the presentation to its dependencies and composition lifecycle. */
 @Composable
-fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
+fun NetworksRoute(avatar: Bitmap?, onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val token = SessionState.authToken
@@ -37,6 +38,7 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
     }
     NetworksScreen(
         username = SessionState.username,
+        avatar = avatar,
         viewerId = SessionState.userId,
         state = controller.state,
         onOpenProfile = onOpenProfile,

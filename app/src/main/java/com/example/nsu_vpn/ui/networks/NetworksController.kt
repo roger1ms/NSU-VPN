@@ -26,17 +26,17 @@ import kotlinx.coroutines.sync.withLock
 
 /** Network screen state and workflows. Its scope is cancelled when its route leaves composition. */
 class NetworksController(
-    private val repository: NetworksRepository,
-    private val vpn: VpnController,
-    private val token: String,
+    private val repository: NetworksRepository,//источник данных
+    private val vpn: VpnController,//управление туннелем
+    private val token: String,//токен текущей сесси для проверки актуальности
     private val scope: CoroutineScope,
     private val requestVpnPermission: (((Boolean) -> Unit) -> Unit),
     private val notify: (String) -> Unit
 ) {
     var networks by mutableStateOf<List<VpnNetwork>>(emptyList())
         private set
-    var expandedNetworkId by mutableStateOf<Int?>(null)
-    var invitation by mutableStateOf<NetworkInvitation?>(null)
+    var expandedNetworkId by mutableStateOf<Int?>(null)//id раскрытой сети
+    var invitation by mutableStateOf<NetworkInvitation?>(null)//текущеее пригоашенпе
         private set
     private var preparingConnection by mutableStateOf(false)
     private var switchingNetwork by mutableStateOf(false)
@@ -91,21 +91,21 @@ class NetworksController(
 
     private suspend fun refresh(selectNetworkId: Int? = null) = refreshMutex.withLock {
         if (!isCurrentSession) return@withLock
-        val loaded = repository.load()
+        val loaded = repository.load()//грузим сети с сервера
         currentCoroutineContext().ensureActive()
         if (!isCurrentSession) return@withLock
         networks = loaded
-        if (selectNetworkId != null && loaded.any { it.id == selectNetworkId }) {
+        if (selectNetworkId != null && loaded.any { it.id == selectNetworkId }) {//просили выбрать сеть и она ксть
             VpnConnectionState.selectedNetworkId = selectNetworkId
             expandedNetworkId = selectNetworkId
         }
-        if (VpnConnectionState.selectedNetworkId != null && loaded.none { it.id == VpnConnectionState.selectedNetworkId }) {
+        if (VpnConnectionState.selectedNetworkId != null && loaded.none { it.id == VpnConnectionState.selectedNetworkId }) {//выбранной сети больше нет
             vpn.disconnect()
             VpnConnectionState.selectedNetworkId = null
         }
     }
 
-    suspend fun refreshLoop() {
+    suspend fun refreshLoop() {//цикл автообновления
         while (currentCoroutineContext().isActive && isCurrentSession) {
             try {
                 refresh()
@@ -124,7 +124,7 @@ class NetworksController(
         requestVpnPermission { granted ->
             if (!granted || !scope.isActive || !isCurrentSession || VpnConnectionState.selectedNetworkId != networkId) {
                 preparingConnection = false
-            } else scope.launch {
+            } else scope.launch {//запускаем корутину
                 try {
                     vpn.connect(networkId)
                 } catch (e: CancellationException) {
@@ -173,7 +173,7 @@ class NetworksController(
     }
 
     private suspend fun selectCreatedNetwork(id: Int) {
-        vpn.stopAndWait()
+        vpn.stopAndWait()//останавливаем текущий туннель
         if (isCurrentSession) {
             refresh(selectNetworkId = id)
         }
@@ -216,7 +216,7 @@ class NetworksController(
 
     fun dismissInvitation() { invitation = null }
 
-    private fun <T> edit(message: String, after: (T?) -> Unit = {}, action: suspend () -> T) {
+    private fun <T> edit(message: String, after: (T?) -> Unit = {}, action: suspend () -> T) {//обертка для изменяющихся операций
         if (busy || !isCurrentSession) return
         editing = true
         scope.launch {

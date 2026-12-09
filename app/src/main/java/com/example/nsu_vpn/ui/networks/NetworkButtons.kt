@@ -6,12 +6,9 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -28,12 +25,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.R
-import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.ui.components.PrimaryButtonTint
+import com.example.nsu_vpn.ui.components.glassButton
+import com.example.nsu_vpn.ui.theme.AppFontFamily
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +45,7 @@ fun AddCircleButton(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(32.dp)
-            .clip(CircleShape)
-            .background(Color(0xFF4A90E2).copy(alpha = 0.25f))
-            .clickable { onClick() },
+            .glassButton(onClick = onClick, tint = PrimaryButtonTint, shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -68,46 +66,36 @@ fun AddNetworkRow(onClick: () -> Unit) {
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .border(
-                width = 1.dp,
-                color = Color(0xFF4A90E2).copy(alpha = 0.45f),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable { onClick() },
+            .glassButton(onClick = onClick, tint = PrimaryButtonTint),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
-    ) {
+    ) {//иконка плюса
         Icon(
             imageVector = Icons.Filled.Add,
             contentDescription = "Add network",
-            tint = Color(0xFF4A90E2),
+            tint = Color.White,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = "ADD NETWORK",
             style = TextStyle(
-                fontFamily = Orbitron,
+                fontFamily = AppFontFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF4A90E2)
+                color = Color.White
             )
         )
     }
 }
 
 
-/**
- * Кнопка включения туннеля.
- *
- * @param isLocked сеть не выбрана - кнопка заблокирована (с замком)
- */
 @Composable
 fun ConnectButton(
     isConnected: Boolean,
     isConnecting: Boolean,
     isLocked: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
     val resources = LocalContext.current.resources
@@ -173,7 +161,11 @@ fun ConnectButton(
         planetScale = pulse
         orbitAngle = angle
     }
-    Box(Modifier.size(152.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier.size(152.dp).clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
         VpnStatusImage(
             bitmap = statusImages[resource],
             description = when {
@@ -183,7 +175,6 @@ fun ConnectButton(
             },
             modifier = Modifier.size(148.dp)
                 .scale(planetScale)
-                .clickable(onClick = onClick)
         )
         if (isConnected) {
             Canvas(Modifier.matchParentSize()) {
@@ -243,17 +234,6 @@ private fun VpnStatusImage(
             )
         }
     }
-}
-
-/** Share a cropped background across the buttons or cards on this screen. */
-@Composable
-internal fun rememberTrimmedImage(resource: Int): ImageBitmap? {
-    val resources = LocalContext.current.resources
-    val image = remember(resources, resource) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(resources, resource) {
-        image.value = withContext(Dispatchers.Default) { loadTrimmedImage(resources, resource) }
-    }
-    return image.value
 }
 
 /** Crop transparent margins before Compose scales the artwork. */

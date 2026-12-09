@@ -1,6 +1,6 @@
 package com.example.nsu_vpn.ui.networks
 
-import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,14 +9,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.nsu_vpn.ui.theme.Orbitron
-import com.example.nsu_vpn.R
+import com.example.nsu_vpn.ui.components.Avatar
+import com.example.nsu_vpn.ui.theme.AppFontFamily
+
+private val AvatarSize = 52.dp
+private val PanelPadding = 16.dp
+internal val TopPanelHeight = AvatarSize + PanelPadding * 2
 
 /**
  * Верхняя панель: аватар пользователя (клик ведёт в профиль) и его имя.
@@ -24,7 +27,8 @@ import com.example.nsu_vpn.R
 @Composable
 fun TopPanel(
     username: String,
-    onProfile: () -> Unit
+    avatar: Bitmap?,
+    onProfile: () -> Unit//прееход в профиль
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -36,17 +40,14 @@ fun TopPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(PanelPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Аватар - переход в профиль.
-            Image(
-                painter = painterResource(R.drawable.user),
-                contentDescription = "Open profile",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(52.dp)
-                    .clickable { onProfile() }
+            Avatar(
+                photo = avatar,
+                description = "Open profile",
+                modifier = Modifier.size(AvatarSize).clickable(role = Role.Button, onClick = onProfile)
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -55,7 +56,7 @@ fun TopPanel(
                 Text(
                     text = username,
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp

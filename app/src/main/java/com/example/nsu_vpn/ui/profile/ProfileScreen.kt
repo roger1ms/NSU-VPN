@@ -1,12 +1,12 @@
 package com.example.nsu_vpn.ui.profile
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -14,26 +14,35 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.nsu_vpn.ui.components.Avatar
+import com.example.nsu_vpn.ui.components.DestructiveButtonTint
+import com.example.nsu_vpn.ui.components.GlassButton
 import com.example.nsu_vpn.ui.components.SpaceBackground
-import com.example.nsu_vpn.ui.theme.Orbitron
-import com.example.nsu_vpn.R
+import com.example.nsu_vpn.ui.components.TwinklingStars
+import com.example.nsu_vpn.ui.components.glassButton
+import com.example.nsu_vpn.ui.theme.AppFontFamily
 
 @Composable
 fun ProfileScreen(
     username: String,
+    avatar: Bitmap?,
+    savingAvatar: Boolean,
+    onAvatarSelected: (Uri) -> Unit,
     onBack: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(onAvatarSelected)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         SpaceBackground()
+        TwinklingStars()
 
         Column(
             modifier = Modifier
@@ -45,9 +54,7 @@ fun ProfileScreen(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
-                    .clickable { onBack() },
+                    .glassButton(onClick = onBack, shape = CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -65,10 +72,9 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(R.drawable.user),
-                    contentDescription = "User avatar",
-                    contentScale = ContentScale.Fit,
+                Avatar(
+                    photo = avatar,
+                    description = "User avatar",
                     modifier = Modifier.size(110.dp)
                 )
             }
@@ -79,7 +85,7 @@ fun ProfileScreen(
             Text(
                 text = username,
                 style = TextStyle(
-                    fontFamily = Orbitron,
+                    fontFamily = AppFontFamily,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Black,
                     color = Color.White
@@ -87,25 +93,34 @@ fun ProfileScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Spacer(modifier = Modifier.height(60.dp))
+            GlassButton(
+                onClick = { pickAvatar.launch("image/png") },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                enabled = !savingAvatar
+            ) {
+                Text(
+                    text = if (avatar == null) "Choose PNG photo" else "Change photo",
+                    color = Color.White.copy(alpha = if (savingAvatar) 0.45f else 1f),
+                    fontFamily = AppFontFamily
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Кнопка выхода
-            Button(
+            GlassButton(
                 onClick = onLogout,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFB00020)
-                )
+                tint = DestructiveButtonTint
             ) {
                 Text(
                     text = "LOG OUT",
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White

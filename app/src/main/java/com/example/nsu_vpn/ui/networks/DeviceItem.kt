@@ -5,8 +5,8 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,7 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nsu_vpn.R
 import com.example.nsu_vpn.model.Device
-import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.ui.components.PrimaryButtonTint
+import com.example.nsu_vpn.ui.components.glassButton
+import com.example.nsu_vpn.ui.theme.AppFontFamily
 import com.example.nsu_vpn.vpn.PingResult
 
 // Цвета статуса: зелёный - онлайн, серый - оффлайн.
@@ -106,7 +108,7 @@ fun DeviceItem(
                 Text(
                     text = device.name,
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
@@ -150,7 +152,7 @@ fun DeviceItem(
                         Text(
                             text = device.ip,
                             style = TextStyle(
-                                fontFamily = Orbitron,
+                                fontFamily = AppFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color.White.copy(alpha = 0.75f)
@@ -165,7 +167,7 @@ fun DeviceItem(
                 Text(
                     text = statusText,
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = statusColor
@@ -177,9 +179,7 @@ fun DeviceItem(
                 if (device.isOnline && showPing) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF4A90E2).copy(alpha = 0.25f))
-                            .clickable(enabled = pingEnabled, role = Role.Button, onClick = onPing)
+                            .glassButton(onClick = onPing, enabled = pingEnabled, tint = PrimaryButtonTint)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
@@ -191,7 +191,7 @@ fun DeviceItem(
                                 PingResult.Unavailable -> "PING UNAVAILABLE"
                             },
                             style = TextStyle(
-                                fontFamily = Orbitron,
+                                fontFamily = AppFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (pingResult is PingResult.Reply) StatusOnline else Color.White
@@ -202,7 +202,7 @@ fun DeviceItem(
                     Text(
                         text = "—",
                         style = TextStyle(
-                            fontFamily = Orbitron,
+                            fontFamily = AppFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.35f)
@@ -210,7 +210,10 @@ fun DeviceItem(
                     )
                 }
                 if (onRename != null) {
-                    IconButton(onClick = onRename, modifier = Modifier.size(40.dp)) {
+                    Box(
+                        modifier = Modifier.size(40.dp).glassButton(onClick = onRename),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Edit,
                             contentDescription = "Rename device",
