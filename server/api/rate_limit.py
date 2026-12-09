@@ -1,5 +1,3 @@
-"""Thread-safe, process-local limits for authentication requests."""
-
 import math
 from collections import OrderedDict
 from threading import Lock
@@ -15,7 +13,6 @@ class RateLimiter:
         self._lock = Lock()
 
     def retry_after(self, client):
-        """Consume one attempt; return 0 if allowed, or seconds until retry."""
         with self._lock:
             now = monotonic()
             while self._clients:

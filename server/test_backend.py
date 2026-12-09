@@ -8,11 +8,41 @@ from subprocess import CalledProcessError, CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
-from server import db, main
-from server.rate_limit import RateLimiter
+from pydantic import ValidationError
+
+from server import auth, main, services, vpn_service
+from server.api import routes, schemas
+from server.api.rate_limit import RateLimiter
+from server.db import accounts, core, devices, vpn_state
+from server.vpn import firewall, system_commands
 
 
 TEST_PASSWORD = "test-passphrase"
+
+
+class RegisterResponseTests(unittest.TestCase):
+    def test_register_response_checks_vpn_fields(self):
+        response = {
+            "ip": "10.9.0.2",
+            "server_public_key": base64.b64encode(b"\x01" * 32).decode(),
+            "endpoint": "192.0.2.10:51820",
+            "obfuscation": {"jc": 4},
+        }
+        self.assertEqual(schemas.RegisterResponse.model_validate(response).model_dump(mode="json"), response)
+
+        invalid_fields = (
+            ("ip", "999.9.0.2"),
+            ("server_public_key", "invalid-key"),
+            ("endpoint", "vpn.example:0"),
+            ("endpoint", "vpn.example:65536"),
+            ("endpoint", "https://vpn.example:51820"),
+            ("obfuscation", {"jc": "4"}),
+        )
+        for field, value in invalid_fields:
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValidationError) as error:
+                    schemas.RegisterResponse.model_validate({**response, field: value})
+                self.assertEqual(error.exception.errors()[0]["loc"][0], field)
 
 
 async def request(method, path, *, token=None, body=None, source_ip="192.0.2.10", response_headers=None):
@@ -66,19 +96,22 @@ async def request(method, path, *, token=None, body=None, source_ip="192.0.2.10"
 
 class BackendTests(unittest.IsolatedAsyncioTestCase):
     device_key = base64.b64encode(bytes(range(32))).decode()
+    server_key = base64.b64encode(b"\x01" * 32).decode()
 
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory(dir=Path(__file__).resolve().parent))
-        self.enterContext(patch.object(db, "DB_PATH", Path(directory) / "test.db"))
-        self.enterContext(patch.object(main, "vpn_ready", True))
-        self.enterContext(patch.object(main, "firewall_network_sizes", {}))
-        self.enterContext(patch.object(main, "run_command", side_effect=self.fake_awg))
-        self.enterContext(patch.object(main, "login_limiter", RateLimiter(10, 60)))
-        self.enterContext(patch.object(main, "signup_limiter", RateLimiter(5, 3600)))
+        self.enterContext(patch.object(core, "DB_PATH", Path(directory) / "test.db"))
+        self.enterContext(patch.object(vpn_service, "vpn_ready", True))
+        self.enterContext(patch.object(vpn_service, "_server_public_key", self.server_key))
+        self.enterContext(patch.object(vpn_service, "_endpoint", "192.0.2.10:51820"))
+        self.enterContext(patch.object(firewall, "_network_sizes", {}))
+        self.enterContext(patch.object(system_commands, "run_command", side_effect=self.fake_awg))
+        self.enterContext(patch.object(routes, "login_limiter", RateLimiter(10, 60)))
+        self.enterContext(patch.object(routes, "signup_limiter", RateLimiter(5, 3600)))
         self.peers = {}
         self.firewall_batches = []
         self.fail_next_save = False
-        db.init_db()
+        core.init_db()
 
     def fake_awg(self, args, *, script=None):
         match args:
@@ -137,6 +170,20 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         networks = await self.call("GET", "/networks", token=phone["token"])
         self.assertEqual([item["id"] for item in networks], [network["id"]])
 
+    async def test_session_expires_at_its_deadline(self):
+        with patch.object(auth, "time") as clock:
+            clock.time.return_value = 1000
+            session = await self.sign_up("owner")
+            clock.time.return_value = session["expires_at"] - 1
+            await self.call("GET", "/networks", token=session["token"])
+            clock.time.return_value = session["expires_at"]
+            headers = {}
+            error = await self.call("GET", "/networks", token=session["token"],
+                                    status=401, response_headers=headers)
+
+        self.assertEqual(error, {"detail": "Session expired or revoked"})
+        self.assertEqual(headers["www-authenticate"], "Bearer")
+
     async def test_signup_checks_minimum_lengths_before_creating_user(self):
         for username in ("ab", " a "):
             error = await self.call("POST", "/signup", status=422,
@@ -152,7 +199,12 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("token", result)
 
     async def test_existing_account_can_log_in_with_short_credentials(self):
-        user_id = db.create_user("ab", "old-pw")
+        # A stored password hash from before auth.py was introduced.
+        password_hash = (
+            "000102030405060708090a0b0c0d0e0f$"
+            "b70829bbd54c4a8fc393fe23690bd9cea186f9a283c5cf2533b65a21fae823de"
+        )
+        user_id = accounts.create_user("ab", password_hash=password_hash)
         result = await self.call("POST", "/login", body={"username": "ab", "password": "old-pw"})
         self.assertEqual(result["id"], user_id)
 
@@ -166,7 +218,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         registration = await self.register_device(token, second_id)
         await self.call("POST", "/heartbeat", token=token, body=self.device_body(second_id),
                         source_ip=registration["ip"])
-        device_id = db.get_device(self.device_key)["id"]
+        device_id = devices.get_device(self.device_key)["id"]
         path = f"/devices/{device_id}"
         peers_before = dict(self.peers)
         await self.call("PATCH", path, body={"name": "Phone"}, status=401)
@@ -189,13 +241,13 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_login_limit_blocks_before_password_check_and_expires(self):
         await self.sign_up("owner")
         credentials = {"username": "owner", "password": "wrong"}
-        with patch("server.rate_limit.monotonic", return_value=1000) as clock:
+        with patch("server.api.rate_limit.monotonic", return_value=1000) as clock:
             for _ in range(10):
                 await self.call("POST", "/login", body=credentials, status=401)
             headers = {}
-            with patch.object(db, "authenticate") as authenticate:
+            with patch.object(auth, "login") as login:
                 await self.call("POST", "/login", body=credentials, status=429, response_headers=headers)
-                authenticate.assert_not_called()
+                login.assert_not_called()
             self.assertEqual(headers["retry-after"], "60")
             # A different address has an independent quota.
             await self.call("POST", "/login", body=credentials, source_ip="192.0.2.11", status=401)
@@ -208,16 +260,16 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("token", result)
 
     async def test_signup_limit_counts_conflicts_and_keeps_login_independent(self):
-        with patch("server.rate_limit.monotonic", return_value=1000) as clock:
+        with patch("server.api.rate_limit.monotonic", return_value=1000) as clock:
             await self.sign_up("owner")
             credentials = {"username": "owner", "password": TEST_PASSWORD}
             for _ in range(4):
                 await self.call("POST", "/signup", body=credentials, status=409)
             headers = {}
-            with patch.object(db, "create_user") as create_user:
+            with patch.object(auth, "signup") as signup:
                 await self.call("POST", "/signup", body={"username": "blocked", "password": TEST_PASSWORD},
                                 status=429, response_headers=headers)
-                create_user.assert_not_called()
+                signup.assert_not_called()
             self.assertEqual(headers["retry-after"], "3600")
             await self.call("POST", "/login", body=credentials)
             clock.return_value = 4600
@@ -247,7 +299,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         guest_networks = await self.call("GET", "/networks", token=guest["token"])
         self.assertEqual([n["id"] for n in guest_networks], [first_id])
 
-        with patch.object(db.time, "time", return_value=int(db.time.time())) as clock:
+        with patch.object(services.time, "time", return_value=int(services.time.time())) as clock:
             for key in (self.device_key, base64.b64encode(bytes(reversed(range(32)))).decode()):
                 registration = await self.register_device(token, first_id, public_key=key)
                 await self.call("POST", "/heartbeat", token=token,
@@ -258,7 +310,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             await self.call("POST", "/heartbeat", token=guest["token"],
                             body={"network_id": first_id, "public_key": guest_key}, source_ip=registration["ip"])
             self.assertEqual(await counts(), {first_id: (2, 2), second_id: (0, 1)})
-            clock.return_value += db.ONLINE_TIMEOUT - 1
+            clock.return_value += services.ONLINE_TIMEOUT - 1
             self.assertEqual(await counts(), {first_id: (2, 2), second_id: (0, 1)})
             clock.return_value += 1
             self.assertEqual(await counts(), {first_id: (0, 2), second_id: (0, 1)})
@@ -272,7 +324,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         await self.call("GET", f"/networks/{network_id}/members", token=outsider["token"], status=403)
         await self.register_device(outsider["token"], network_id, status=403)
         self.assertEqual(self.peers, {})
-        self.assertIsNone(db.get_device(self.device_key))
+        self.assertIsNone(devices.get_device(self.device_key))
 
     async def test_invitation_grants_membership_but_not_owner_permissions(self):
         owner = await self.sign_up("owner")
@@ -369,7 +421,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         networks = await self.call("GET", "/networks", token=token)
         self.assertEqual({n["id"]: n["online_count"] for n in networks}, {first_id: 0, second_id: 1})
         self.assertTrue(all("destroy table" not in batch for batch in self.firewall_batches))
-        self.assertEqual(main.firewall_network_sizes, {second_id: 1})
+        self.assertEqual(firewall._network_sizes, {second_id: 1})
 
         await self.call("POST", "/disconnect", token=token, body=self.device_body(second_id))
         self.assertEqual(self.peers, {})
@@ -385,18 +437,18 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         other_key = base64.b64encode(bytes(reversed(range(32)))).decode()
         other = await self.register_device(token, second_id, public_key=other_key)
 
-        with patch.object(db, "active_peers", wraps=db.active_peers) as active_peers:
+        with patch.object(vpn_state, "active_peers", wraps=vpn_state.active_peers) as active_peers:
             first = await self.register_device(token, first_id)
             self.assertEqual(active_peers.call_args_list, [call({self.device_key}), call({self.device_key})])
             active_peers.reset_mock()
             self.fail_next_save = True
-            with self.assertLogs(main.logger, level="ERROR"):
+            with self.assertLogs(vpn_service.logger, level="ERROR"):
                 await self.register_device(token, second_id, status=503)
             self.assertEqual(active_peers.call_args_list, [call({self.device_key}), call()])
 
-        self.assertEqual(db.active_peers([self.device_key]), {self.device_key: (first["ip"], first_id)})
-        self.assertEqual(db.active_peers([]), {})
-        self.assertEqual(db.active_peers(), {self.device_key: (first["ip"], first_id), other_key: (other["ip"], second_id)})
+        self.assertEqual(vpn_state.active_peers([self.device_key]), {self.device_key: (first["ip"], first_id)})
+        self.assertEqual(vpn_state.active_peers([]), {})
+        self.assertEqual(vpn_state.active_peers(), {self.device_key: (first["ip"], first_id), other_key: (other["ip"], second_id)})
         self.assertEqual(self.peers, {self.device_key: f"{first['ip']}/32", other_key: f"{other['ip']}/32"})
         await self.call("GET", "/health")
 
@@ -404,31 +456,31 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
 class DeviceAddressTests(unittest.TestCase):
     def test_existing_device_keeps_highest_address_and_new_device_uses_gap(self):
         directory = self.enterContext(TemporaryDirectory())
-        self.enterContext(patch.object(db, "DB_PATH", Path(directory) / "test.db"))
-        db.init_db()
-        owner = db.create_user("owner", TEST_PASSWORD)
-        network_id = db.create_network(owner, "Private")["id"]
-        device_id = db.register_device(owner, "Phone", "active")
+        self.enterContext(patch.object(core, "DB_PATH", Path(directory) / "test.db"))
+        core.init_db()
+        owner = auth.signup("owner", TEST_PASSWORD)["id"]
+        network_id = services.create_network(owner, "Private")["id"]
+        device_id = devices.register_device(owner, "Phone", "active")
 
-        connection = db.get_db()
+        connection = core.get_db()
         try:
-            connection.execute("UPDATE devices SET ip = ? WHERE id = ?", (db.LAST_DEVICE_IP, device_id))
+            connection.execute("UPDATE devices SET ip = ? WHERE id = ?", (devices.LAST_DEVICE_IP, device_id))
             connection.commit()
         finally:
             connection.close()
 
-        db.register_network_device(network_id, device_id)
-        db.activate_device(network_id, device_id)
-        db.init_db()
-        self.assertEqual(db.active_peers(), {"active": ("10.9.255.254", network_id)})
-        new_device_id = db.register_device(owner, "Laptop", "new")
-        self.assertEqual(db.register_network_device(network_id, new_device_id), "10.9.0.2")
+        vpn_state.register_network_device(network_id, device_id)
+        vpn_state.activate_device(network_id, device_id)
+        core.init_db()
+        self.assertEqual(vpn_state.active_peers(), {"active": ("10.9.255.254", network_id)})
+        new_device_id = devices.register_device(owner, "Laptop", "new")
+        self.assertEqual(vpn_state.register_network_device(network_id, new_device_id), "10.9.0.2")
 
 
 class RateLimiterTests(unittest.TestCase):
     def test_parallel_requests_cannot_exceed_quota(self):
         limiter = RateLimiter(10, 60)
-        with patch("server.rate_limit.monotonic", return_value=1000):
+        with patch("server.api.rate_limit.monotonic", return_value=1000):
             with ThreadPoolExecutor(max_workers=8) as executor:
                 results = list(executor.map(limiter.retry_after, ["same-ip"] * 50))
         self.assertEqual(results.count(0), 10)
@@ -436,7 +488,7 @@ class RateLimiterTests(unittest.TestCase):
 
     def test_full_capacity_keeps_limits_and_reclaims_expired_clients(self):
         limiter = RateLimiter(1, 60, max_clients=2)
-        with patch("server.rate_limit.monotonic", return_value=1000) as clock:
+        with patch("server.api.rate_limit.monotonic", return_value=1000) as clock:
             self.assertEqual(limiter.retry_after("first"), 0)
             clock.return_value = 1010
             self.assertEqual(limiter.retry_after("second"), 0)
