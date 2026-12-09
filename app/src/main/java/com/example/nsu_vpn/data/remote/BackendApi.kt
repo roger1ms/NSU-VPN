@@ -51,9 +51,20 @@ class BackendApi(private val transport: ApiTransport) {
     suspend fun inviteLink(networkId: Int, token: String): String =
         JSONObject(transport.request("/networks/$networkId/invite", token = token)).getString("link")
 
+    suspend fun rotateInvite(networkId: Int, token: String): String =
+        JSONObject(transport.request("/networks/$networkId/invite/rotate", "POST", token = token)).getString("link")
+
     suspend fun deleteNetwork(networkId: Int, token: String) { transport.request("/networks/$networkId", "DELETE", token = token) }
 
     suspend fun leave(networkId: Int, token: String) { transport.request("/networks/$networkId/leave", "POST", token = token) }
+
+    suspend fun removeMember(networkId: Int, userId: Int, token: String) {
+        transport.request("/networks/$networkId/members/$userId", "DELETE", token = token)
+    }
+
+    suspend fun renameDevice(deviceId: Int, name: String, token: String) {
+        transport.request("/devices/$deviceId", "PATCH", JSONObject().put("name", name), token)
+    }
 
     suspend fun registerDevice(networkId: Int, name: String, publicKey: String, token: String): DeviceRegistration {
         val body = JSONObject().put("network_id", networkId).put("name", name).put("public_key", publicKey)
@@ -79,7 +90,13 @@ class BackendApi(private val transport: ApiTransport) {
             NetworkMember(item.getInt("id"), item.getString("name"), item.getString("status") == "online",
                 (0 until devices.length()).map { deviceIndex ->
                     val device = devices.getJSONObject(deviceIndex)
-                    Device(device.getString("name"), device.getString("ip"), device.getString("status") == "online", "📱")
+                    Device(
+                        name = device.getString("name"),
+                        ip = device.getString("ip"),
+                        isOnline = device.getString("status") == "online",
+                        icon = "📱",
+                        id = device.optInt("id", 0).takeIf { it > 0 }
+                    )
                 })
         }
     }

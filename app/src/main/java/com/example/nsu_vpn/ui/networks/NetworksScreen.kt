@@ -4,33 +4,53 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.nsu_vpn.R
 import com.example.nsu_vpn.model.Device
+import com.example.nsu_vpn.model.NetworkMember
 import com.example.nsu_vpn.model.VpnNetwork
+import com.example.nsu_vpn.ui.components.GlassButton
+import com.example.nsu_vpn.ui.components.PrimaryButtonTint
 import com.example.nsu_vpn.ui.components.SpaceBackground
-import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.ui.components.TwinklingStars
+import com.example.nsu_vpn.ui.theme.AppFontFamily
+import com.example.nsu_vpn.vpn.PingResult
+
+private val NetworkScreenTopPadding = 16.dp
+private val LogoSpacing = 20.dp
 
 /** Presentation only: render state and forward user actions. */
 @Composable
 fun NetworksScreen(
     username: String,
+    avatar: Bitmap?,
+    viewerId: Int?,
     state: NetworksUiState,
     onOpenProfile: () -> Unit,
     onConnect: (Int) -> Unit,
@@ -41,8 +61,11 @@ fun NetworksScreen(
     onJoinNetwork: (String) -> Unit,
     onRemoveNetwork: (VpnNetwork, Boolean) -> Unit,
     onShowInvitation: (VpnNetwork) -> Unit,
+    onRotateInvitation: () -> Unit,
     onDismissInvitation: () -> Unit,
-    onPing: (Device) -> Unit
+    onRemoveMember: (networkId: Int, memberId: Int) -> Unit,
+    onRenameDevice: (deviceId: Int, name: String) -> Unit,
+    onPing: (Int, Device) -> Unit
 ) {
     val context = LocalContext.current
     val networks = state.networks
@@ -56,146 +79,126 @@ fun NetworksScreen(
     var showNameDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var networkToDelete by remember { mutableStateOf<VpnNetwork?>(null) }
+    var memberToRemove by remember { mutableStateOf<Pair<VpnNetwork, NetworkMember>?>(null) }
+    var deviceToRename by remember { mutableStateOf<Device?>(null) }
     val allMembers = networks.flatMap { it.members }.groupBy { it.id }
     val onlineCount = allMembers.values.count { appearances -> appearances.any { it.isOnline } }
     val totalUsers = allMembers.size
+
 
     fun shareLink(link: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, link)
         }
-        context.startActivity(Intent.createChooser(intent, "Поделиться ссылкой"))
+        context.startActivity(Intent.createChooser(intent, "Share invite link"))
     }
 
     fun copyLink(link: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("NSU VPN", link))
-        Toast.makeText(context, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Invite link copied", Toast.LENGTH_SHORT).show()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        SpaceBackground()
+        if (hasNetworks) {
+            Image(
+                painter = painterResource(R.drawable.star_vpn_bg_default),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            SpaceBackground()
+        }
+        TwinklingStars()
 
-        Column(
+        if (!hasNetworks) {
+            WelcomeScreen(
+                onConnect = { if (!busy) showJoinDialog = true },
+                onCreateNetwork = { if (!busy) showNameDialog = true }
+            )
+        } else Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = NetworkScreenTopPadding)
         ) {
-            // Верхняя панель: аватар (ведёт в профиль) + имя пользователя
-            TopPanel(
-                username = username,
-                onProfile = onOpenProfile
-            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            // Верхняя панель: аватар (ведёт в профиль) + имя пользователя
+            if (hasNetworks) {
+                TopPanel(
+                    username = username,
+                    avatar = avatar,
+                    onProfile = onOpenProfile
+                )
+            }
+
+            Spacer(modifier = Modifier.height(LogoSpacing))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "NSU VPN",
-                    style = TextStyle(
-                        fontFamily = Orbitron,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
+                run {
+                    NetworkLogo()
+
+                    Text(
+                        text = when {
+                            isConnecting -> "connecting..."
+                            isConnected -> "connected"
+                            isPowerLocked -> "select a network"
+                            else -> "disconnected"
+                        },
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            color = Color(0xFFFFF1D2),
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
-                )
+                }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                if (hasNetworks) {
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = when {
-                        isConnecting -> "CONNECTING..."
-                        isConnected -> "CONNECTED"
-                        isPowerLocked -> "SELECT A NETWORK"
-                        else -> "DISCONNECTED"
-                    },
-                    style = TextStyle(
-                        fontFamily = Orbitron,
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                ConnectButton(
-                    isConnected = isConnected,
-                    isConnecting = isConnecting,
-                    isLocked = isPowerLocked,
-                    onClick = {
-                        when {
-                            busy -> Unit
-                            isPowerLocked -> {
-                                // Заблокировано: сначала нужна выбранная сеть.
-                                Toast.makeText(
+                    ConnectButton(
+                        isConnected = isConnected,
+                        isConnecting = isConnecting,
+                        isLocked = isPowerLocked,
+                        enabled = !busy,
+                        onClick = {
+                            when {
+                                isPowerLocked -> Toast.makeText(
                                     context,
-                                    "Сначала выберите сеть",
+                                    "Select a network first",
                                     Toast.LENGTH_SHORT
                                 ).show()
-                            }
-
-                            isConnected -> {
-                                // Состояние обновится после остановки VPN.
-                                onDisconnect()
-                            }
-
-                            !isConnecting -> {
-                                // Сеть уже выбрана (иначе кнопка заблокирована).
-                                onConnect(selectedNetworkId!!)
+                                isConnected -> onDisconnect()
+                                !isConnecting -> onConnect(selectedNetworkId!!)
                             }
                         }
-                    }
-                )
+                    )
+                }
 
                 // Пока VPN не включён - предлагаем подключиться
                 // или создать свою сеть.
-                if (!isConnected) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                if (!isConnected && !isConnecting) {
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                    // «CONNECT» нужен только  на старте. Когда сети уже есть, кнопка убирается - остаётся
-                    // CREATE NETWORK, список MY NETWORKS и ADD NETWORK.
-                    if (!hasNetworks) {
-                        PillButton(
-                            text = "CONNECT",
-                            primary = true,
-                            onClick = { if (!busy) showJoinDialog = true }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
-                    PillButton(
-                        text = "CREATE NETWORK",
-                        primary = !hasNetworks,
-                        onClick = { if (!busy) showNameDialog = true }
+                    WelcomeButton(
+                        text = "create network",
+                        fontSize = 17f,
+                        modifier = Modifier.fillMaxWidth(0.9f).height(50.dp),
+                        enabled = !busy,
+                        fontWeight = FontWeight.ExtraBold,
+                        onClick = { showNameDialog = true }
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            if (!hasNetworks) {
-                // Сетей ещё нет: список скрыт, показываем подсказку.
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Text(
-                        text = "CONNECT OR CREATE A NETWORK TO START",
-                        modifier = Modifier.padding(top = 8.dp),
-                        style = TextStyle(
-                            fontFamily = Orbitron,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.45f)
-                        )
-                    )
-                }
-            } else {
+            run {
                 // Заголовок списка сетей + счётчик онлайн справа
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -205,7 +208,7 @@ fun NetworksScreen(
                     Text(
                         text = "MY NETWORKS",
                         style = TextStyle(
-                            fontFamily = Orbitron,
+                            fontFamily = AppFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White.copy(alpha = 0.9f)
@@ -226,7 +229,7 @@ fun NetworksScreen(
                         Text(
                             text = "$onlineCount / $totalUsers ONLINE",
                             style = TextStyle(
-                                fontFamily = Orbitron,
+                                fontFamily = AppFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White.copy(alpha = 0.85f)
@@ -248,19 +251,24 @@ fun NetworksScreen(
                     items(networks, key = { it.id }) { network ->
                         NetworkCard(
                             network = network,
+                            viewerId = viewerId,
                             isSelected = selectedNetworkId == network.id,
                             isExpanded = expandedNetwork == network.id,
                             onSelect = { onSelectNetwork(network.id) },
                             onToggle = {
                                 onExpandNetwork(if (expandedNetwork == network.id) null else network.id)
                             },
-                            pingResults = emptyMap(),
-                            onPing = onPing,
+                            pingSourceIp = state.localVpnIp.takeIf { state.activeNetworkId == network.id },
+                            pingResults = if (state.activeNetworkId == network.id) state.pingResults else emptyMap(),
+                            canPing = !busy && PingResult.Running !in state.pingResults.values,
+                            onPing = { onPing(network.id, it) },
                             // Свою сеть можно удалить (с подтверждением) или пригласить в неё,
                             // чужую — только покинуть.
                             onDelete = { if (!busy) networkToDelete = network },
                             onLeave = { onRemoveNetwork(network, false) },
-                            onShare = { onShowInvitation(network) }
+                            onShare = { onShowInvitation(network) },
+                            onRemoveMember = { member -> if (!busy) memberToRemove = network to member },
+                            onRenameDevice = { device -> if (!busy) deviceToRename = device }
                         )
                     }
 
@@ -309,6 +317,34 @@ fun NetworksScreen(
             )
         }
 
+        memberToRemove?.let { (network, member) ->
+            NetworkActionDialog(
+                title = "Remove member?",
+                message = "Remove “${member.name}” from “${network.name}” and disconnect their devices?",
+                action = "Remove",
+                enabled = !busy,
+                onDismiss = { memberToRemove = null },
+                onConfirm = {
+                    memberToRemove = null
+                    onRemoveMember(network.id, member.id)
+                }
+            )
+        }
+
+        deviceToRename?.let { device ->
+            device.id?.let { id ->
+                RenameDeviceDialog(
+                    currentName = device.name,
+                    enabled = !busy,
+                    onDismiss = { deviceToRename = null },
+                    onConfirm = { name ->
+                        deviceToRename = null
+                        onRenameDevice(id, name)
+                    }
+                )
+            }
+        }
+
         // Ссылка-приглашение в свою сеть.
         state.invitation?.let { invitation ->
             val network = invitation.network
@@ -316,10 +352,101 @@ fun NetworksScreen(
             ShareNetworkDialog(
                 networkName = network.name,
                 link = invitationLink,
+                enabled = !busy,
                 onShare = { shareLink(invitationLink) },
                 onCopy = { copyLink(invitationLink) },
+                onRotate = onRotateInvitation,
                 onDismiss = onDismissInvitation
             )
         }
+    }
+}
+
+@Composable
+private fun NetworkLogo(modifier: Modifier = Modifier) {
+    // The PNG includes transparent margins around the logo.
+    Box(modifier.fillMaxWidth().height(86.dp), contentAlignment = Alignment.Center) {
+        Image(
+            painter = painterResource(R.drawable.star_vpn_logo),
+            contentDescription = "Star VPN",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.width(242.dp).requiredHeight(181.5.dp)
+        )
+    }
+}
+
+/** Coordinates follow the 720 × 1280 artwork; PNG transparency is part of the layout. */
+@Composable
+private fun WelcomeScreen(onConnect: () -> Unit, onCreateNetwork: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        NetworkLogo(
+            Modifier.safeDrawingPadding()
+                .padding(top = NetworkScreenTopPadding + TopPanelHeight + LogoSpacing)
+        )
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val artworkWidth = minOf(maxWidth, maxHeight * (720f / 1280f))
+            val artworkHeight = artworkWidth * (1280f / 720f)
+            val scale = artworkWidth.value / 720f
+
+            Box(Modifier.size(artworkWidth, artworkHeight)) {
+                WelcomeButton(
+                    text = "connect",
+                    primary = true,
+                    fontSize = 36f * scale,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .offset(y = artworkHeight * 0.545f)
+                        .width(artworkWidth * 0.74f),
+                    onClick = onConnect
+                )
+                WelcomeButton(
+                    text = "create network",
+                    fontSize = 32f * scale,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .offset(y = artworkHeight * 0.645f)
+                        .width(artworkWidth * 0.76f),
+                    onClick = onCreateNetwork
+                )
+                Text(
+                    text = "CONNECT OR CREATE A NETWORK TO START",
+                    color = Color(0xFFD9DFDA),
+                    fontSize = (20f * scale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .offset(y = artworkHeight * 0.768f)
+                        .fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeButton(
+    text: String,
+    fontSize: Float,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    onClick: () -> Unit
+) {
+    GlassButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        tint = if (primary) PrimaryButtonTint else Color.White
+    ) {
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = if (enabled) 1f else 0.45f),
+            fontFamily = AppFontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize.sp,
+            letterSpacing = 0.2.em,
+            textAlign = TextAlign.Center
+        )
     }
 }

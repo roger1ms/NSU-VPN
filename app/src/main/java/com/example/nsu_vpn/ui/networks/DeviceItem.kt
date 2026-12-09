@@ -1,43 +1,64 @@
 package com.example.nsu_vpn.ui.networks
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.nsu_vpn.R
 import com.example.nsu_vpn.model.Device
-import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.ui.components.PrimaryButtonTint
+import com.example.nsu_vpn.ui.components.glassButton
+import com.example.nsu_vpn.ui.theme.AppFontFamily
+import com.example.nsu_vpn.vpn.PingResult
 
 // Цвета статуса: зелёный - онлайн, серый - оффлайн.
 private val StatusOnline = Color(0xFF4ADE80)
 private val StatusOffline = Color(0xFF9AA4B2)
+private val LocalDeviceAccent = Color(0xFF9CC5FF)
 
 /**
  * Карточка устройства в VPN-сети.
  *
  * @param device    данные устройства (иконка, имя, IP, статус)
- * @param pingMs    результат последнего пинга, если он уже был (иначе null)
- * @param onPing    нажатие на кнопку пинга (доступно только для онлайн-устройств)
  */
 @Composable
 fun DeviceItem(
     device: Device,
-    pingMs: Int?,
-    onPing: () -> Unit
+    isLocalDevice: Boolean,
+    pingResult: PingResult?,
+    showPing: Boolean,
+    pingEnabled: Boolean,
+    onPing: () -> Unit,
+    onRename: (() -> Unit)?
 ) {
+    val context = LocalContext.current
     val statusColor = if (device.isOnline) StatusOnline else StatusOffline
     val statusText = if (device.isOnline) "ONLINE" else "OFFLINE"
+    val localDeviceDescription = if (isLocalDevice) stringResource(R.string.this_device) else null
 
     Card(
         modifier = Modifier
@@ -63,12 +84,18 @@ fun DeviceItem(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.15f))
+                    .background(
+                        if (isLocalDevice) LocalDeviceAccent.copy(alpha = 0.24f)
+                        else Color.White.copy(alpha = 0.15f)
+                    )
                     .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.18f),
+                        width = if (isLocalDevice) 2.dp else 1.dp,
+                        color = if (isLocalDevice) LocalDeviceAccent else Color.White.copy(alpha = 0.18f),
                         shape = CircleShape
-                    ),
+                    )
+                    .semantics(mergeDescendants = isLocalDevice) {
+                        if (localDeviceDescription != null) stateDescription = localDeviceDescription
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(text = device.icon, fontSize = 22.sp)
@@ -81,7 +108,7 @@ fun DeviceItem(
                 Text(
                     text = device.name,
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
@@ -97,15 +124,41 @@ fun DeviceItem(
                             .background(statusColor)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = device.ip,
-                        style = TextStyle(
-                            fontFamily = Orbitron,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.75f)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(
+                                onClickLabel = stringResource(R.string.copy_vpn_ip),
+                                role = Role.Button
+                            ) {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                if (clipboard != null) {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("VPN-IP", device.ip))
+                                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                                        Toast.makeText(context, R.string.vpn_ip_copied, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            .heightIn(min = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            tint = Color(0xFF9CC5FF),
+                            modifier = Modifier.size(14.dp)
                         )
-                    )
+                        Text(
+                            text = device.ip,
+                            style = TextStyle(
+                                fontFamily = AppFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.75f)
+                            )
+                        )
+                    }
                 }
             }
 
@@ -114,7 +167,7 @@ fun DeviceItem(
                 Text(
                     text = statusText,
                     style = TextStyle(
-                        fontFamily = Orbitron,
+                        fontFamily = AppFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = statusColor
@@ -123,36 +176,51 @@ fun DeviceItem(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                if (device.isOnline) {
-                    // Кнопка «PING» — работает только для онлайн-устройств.
+                if (device.isOnline && showPing) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF4A90E2).copy(alpha = 0.25f))
-                            .clickable { onPing() }
+                            .glassButton(onClick = onPing, enabled = pingEnabled, tint = PrimaryButtonTint)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = pingMs?.let { "$it ms" } ?: "PING",
+                            text = when (pingResult) {
+                                null -> "PING"
+                                PingResult.Running -> "PINGING…"
+                                is PingResult.Reply -> "${pingResult.milliseconds} ms"
+                                PingResult.NoReply -> "NO REPLY"
+                                PingResult.Unavailable -> "PING UNAVAILABLE"
+                            },
                             style = TextStyle(
-                                fontFamily = Orbitron,
+                                fontFamily = AppFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (pingMs != null) StatusOnline else Color.White
+                                color = if (pingResult is PingResult.Reply) StatusOnline else Color.White
                             )
                         )
                     }
-                } else {
-                    // Для оффлайн-устройства пинг недоступен.
+                } else if (onRename == null) {
                     Text(
                         text = "—",
                         style = TextStyle(
-                            fontFamily = Orbitron,
+                            fontFamily = AppFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.35f)
                         )
                     )
+                }
+                if (onRename != null) {
+                    Box(
+                        modifier = Modifier.size(40.dp).glassButton(onClick = onRename),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Rename device",
+                            tint = Color(0xFF9CC5FF),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

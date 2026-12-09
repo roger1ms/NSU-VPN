@@ -1,5 +1,6 @@
 package com.example.nsu_vpn.ui.networks
 
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,7 +14,7 @@ import com.example.nsu_vpn.vpn.VpnController
 
 /** Connects the presentation to its dependencies and composition lifecycle. */
 @Composable
-fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
+fun NetworksRoute(avatar: Bitmap?, onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val token = SessionState.authToken
@@ -26,6 +27,9 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
     LaunchedEffect(token, VpnConnectionState.isConnected, VpnConnectionState.isStopping) {
         if (!VpnConnectionState.isStopping) controller.refreshLoop()
     }
+    LaunchedEffect(controller, VpnConnectionState.activeConnection) {
+        controller.clearPingsForPreviousConnection()
+    }
     LaunchedEffect(VpnConnectionState.error) {
         VpnConnectionState.error?.let {
             Toast.makeText(context, it, Toast.LENGTH_LONG).show()
@@ -34,6 +38,8 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
     }
     NetworksScreen(
         username = SessionState.username,
+        avatar = avatar,
+        viewerId = SessionState.userId,
         state = controller.state,
         onOpenProfile = onOpenProfile,
         onConnect = controller::connect,
@@ -44,7 +50,10 @@ fun NetworksRoute(onOpenProfile: () -> Unit, requestVpnPermission: (((Boolean) -
         onJoinNetwork = controller::joinNetwork,
         onRemoveNetwork = controller::removeNetwork,
         onShowInvitation = controller::showInvitation,
+        onRotateInvitation = controller::rotateInvitation,
         onDismissInvitation = controller::dismissInvitation,
-        onPing = { Toast.makeText(context, "Ping is not implemented yet", Toast.LENGTH_SHORT).show() }
+        onRemoveMember = controller::removeMember,
+        onRenameDevice = controller::renameDevice,
+        onPing = controller::ping
     )
 }

@@ -1,5 +1,8 @@
 package com.example.nsu_vpn
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.AtomicFile
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -22,10 +25,15 @@ import com.example.nsu_vpn.ui.components.SpaceBackground
 import com.example.nsu_vpn.ui.login.LoginRoute
 import com.example.nsu_vpn.ui.networks.NetworksRoute
 import com.example.nsu_vpn.ui.profile.ProfileScreen
-import com.example.nsu_vpn.ui.theme.Orbitron
+import com.example.nsu_vpn.ui.profile.saveProfileAvatar
+import com.example.nsu_vpn.ui.theme.AppFontFamily
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AppNavigation(requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
@@ -36,33 +44,48 @@ fun AppNavigation(requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
             Session.invalidate(token)
         }
     }
-    if (SessionState.userId == null) {
+    val userId = SessionState.userId
+    if (userId == null) {
         val context = LocalContext.current
         LoginRoute { auth, name -> Session.start(context, auth, name) }
     } else {
         // Навигация и запомненные списки создаются заново при смене аккаунта.
-        key(token) { SignedInNavigation(requestVpnPermission) }
+        key(token) { SignedInNavigation(userId, requestVpnPermission) }
     }
 }
 
 @Composable
-private fun SignedInNavigation(requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
+private fun SignedInNavigation(userId: Int, requestVpnPermission: (((Boolean) -> Unit) -> Unit)) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val avatarFile = remember(context, userId) { AtomicFile(File(context.filesDir, "avatar-$userId.png")) }
+    var avatar by remember { mutableStateOf<Bitmap?>(null) }
+    var savingAvatar by remember { mutableStateOf(false) }
+    LaunchedEffect(avatarFile) {
+        val saved = withContext(Dispatchers.IO) {
+            try {
+                avatarFile.openRead().use { BitmapFactory.decodeStream(it) }
+            } catch (_: IOException) {
+                null
+            }
+        }
+        if (avatar == null) avatar = saved
+    }
     var loggingOut by remember { mutableStateOf(false) }
     if (loggingOut) {
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             SpaceBackground()
-            androidx.compose.material3.Text("SIGNING OUT...", color = Color.White, fontFamily = Orbitron)
+            androidx.compose.material3.Text("SIGNING OUT...", color = Color.White, fontFamily = AppFontFamily)
         }
         return
     }
     NavHost(navController = navController, startDestination = "main") {
         composable("main") {
             NetworksRoute(
+                avatar = avatar,
                 onOpenProfile = { navController.navigate("profile") },
                 requestVpnPermission = requestVpnPermission
             )
@@ -70,6 +93,26 @@ private fun SignedInNavigation(requestVpnPermission: (((Boolean) -> Unit) -> Uni
         composable("profile") {
             ProfileScreen(
                 username = SessionState.username,
+                avatar = avatar,
+                savingAvatar = savingAvatar,
+                onAvatarSelected = { uri ->
+                    if (!savingAvatar) {
+                        savingAvatar = true
+                        scope.launch {
+                            try {
+                                avatar = withContext(Dispatchers.IO) {
+                                    saveProfileAvatar(context.contentResolver, uri, avatarFile)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Could not save the PNG photo.", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                savingAvatar = false
+                            }
+                        }
+                    }
+                },
                 onBack = { navController.popBackStack() },
                 onLogout = {
                     if (!loggingOut) {

@@ -95,7 +95,7 @@ class NsuVpnService : Service() {
                                 onMain {
                                     if (!closing && SessionState.authToken == snapshot.token) {
                                         VpnConnectionState.isConnecting = false
-                                        VpnConnectionState.update(true)
+                                        VpnConnectionState.update(snapshot)
                                     }
                                 }
                             } catch (e: Exception) {
@@ -130,7 +130,7 @@ class NsuVpnService : Service() {
         closing = true
         VpnConnectionState.isStopping = true
         VpnConnectionState.isConnecting = false
-        VpnConnectionState.update(false)
+        VpnConnectionState.update(null)
         val snapshot = connection
         worker.execute {
             heartbeatJob?.cancel(false)
